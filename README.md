@@ -28,4 +28,4 @@ npm run build        # compila la PWA estática en dist/
 
 1. Sube el contenido de esta carpeta a tu repositorio en GitHub.
 2. En **Settings → Pages → Build and deployment → Source**, elige **GitHub Actions**.
-3. Al hacer `push` a `main`, el workflow `.github/workflows/pages.yml` compila la PWA, verifica que no existan claves y la publica en `https://<tu-usuario>.github.io/<tu-repo>/`.
+3. Al hacer `push` a `main`, el workflow `.github/workflows/deploy.yml` compila la PWA, verifica que no existan claves y la publica en `https://<tu-usuario>.github.io/<tu-repo>/`.
