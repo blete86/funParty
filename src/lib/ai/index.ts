@@ -1,0 +1,134 @@
+/** Funciones de IA de alto nivel con rotación automática entre proveedores configurados. */
+import { AI_PROMPT, parseJsonObject } from '../../core/ai-prompt';
+import type { Game } from '../types';
+import {
+  AI_CONFIG_EVENT,
+  AI_PROVIDER_ORDER,
+  AI_PROVIDERS,
+  clearAiConfig,
+  exportAiVaultBundle,
+  getActiveAiConfigs,
+  getDiscoveredModels,
+  importAiVaultBundle,
+  loadAiConfig,
+  loadMultiAiStore,
+  removeProviderConfig,
+  saveAiConfig,
+  saveDiscoveredModels,
+  saveProviderConfig,
+  setPreferredAiOption,
+  type AiConfig,
+  type AiProvider,
+  type MultiAiStore,
+  type PreferredAiOption,
+} from './config';
+import { AiError, callAi, discoverProviderModels } from './providers';
+
+export {
+  AI_CONFIG_EVENT,
+  AI_PROVIDER_ORDER,
+  AI_PROVIDERS,
+  AiError,
+  clearAiConfig,
+  discoverProviderModels,
+  exportAiVaultBundle,
+  getActiveAiConfigs,
+  getDiscoveredModels,
+  importAiVaultBundle,
+  loadAiConfig,
+  loadMultiAiStore,
+  removeProviderConfig,
+  saveAiConfig,
+  saveDiscoveredModels,
+  saveProviderConfig,
+  setPreferredAiOption,
+};
+export type { AiConfig, AiProvider, MultiAiStore, PreferredAiOption };
+
+/** Petición mínima para verificar que la clave y el modelo funcionan. */
+export async function testAiKey(cfg: AiConfig, fetchImpl?: typeof fetch): Promise<void> {
+  await callAi(cfg, { prompt: 'Responde únicamente con la palabra OK.', maxTokens: 20, timeoutMs: 30_000 }, fetchImpl);
+}
+
+export type AiSheet = Partial<
+  Pick<
+    Game,
+    | 'name'
+    | 'emoji'
+    | 'category'
+    | 'description'
+    | 'manufacturer'
+    | 'objective'
+    | 'setup'
+    | 'rules'
+    | 'scoring_notes'
+    | 'mode'
+    | 'win_condition'
+    | 'end_type'
+    | 'target_score'
+    | 'rounds_count'
+    | 'start_score_default'
+    | 'entry_mode'
+    | 'entry_label'
+    | 'default_entry'
+    | 'alert_margin'
+    | 'min_players'
+    | 'max_players'
+    | 'teams'
+    | 'aliases'
+  >
+>;
+
+/** Genera la ficha usando un proveedor concreto. */
+export async function generateGameSheet(
+  cfg: AiConfig,
+  name: string,
+  context?: string,
+  fetchImpl?: typeof fetch,
+): Promise<AiSheet> {
+  const text = await callAi(cfg, { prompt: AI_PROMPT(name, context), json: true, maxTokens: 4000 }, fetchImpl);
+  try {
+    return parseJsonObject(text) as AiSheet;
+  } catch (e) {
+    throw new AiError('other', (e as Error).message);
+  }
+}
+
+/**
+ * Genera la ficha probando en orden los proveedores configurados por el usuario
+ * (según su preferencia o Automático Inteligente). Si uno falla por cuota, modelo o saturación,
+ * rota automáticamente al siguiente proveedor activo.
+ */
+export async function generateGameSheetSmart(
+  name: string,
+  context?: string,
+  fetchImpl?: typeof fetch,
+): Promise<{ sheet: AiSheet; usedProvider: AiProvider; usedModel: string }> {
+  const configs = getActiveAiConfigs(undefined, { requireWorkerForNvidia: true });
+  if (!configs.length) {
+    const rawAny = getActiveAiConfigs(undefined, { requireWorkerForNvidia: false });
+    if (rawAny.some((c) => c.provider === 'nvidia')) {
+      throw new AiError(
+        'worker',
+        'Tienes clave de NVIDIA NIM, pero falta configurar la URL de tu Cloudflare Worker en Ajustes › Nube para evitar el bloqueo CORS.',
+      );
+    }
+    throw new AiError('auth', 'Configura al menos una clave de IA en Ajustes › IA.');
+  }
+
+  const errors: string[] = [];
+  for (const cfg of configs) {
+    try {
+      const sheet = await generateGameSheet(cfg, name, context, fetchImpl);
+      return { sheet, usedProvider: cfg.provider, usedModel: cfg.model };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      errors.push(`${AI_PROVIDERS[cfg.provider].label}: ${msg}`);
+    }
+  }
+
+  throw new AiError('other', errors.join(' · '));
+}
+
+export const providerLabel = (cfg: AiConfig | null) =>
+  cfg ? `${AI_PROVIDERS[cfg.provider].label} (${cfg.model})` : 'sin configurar';
