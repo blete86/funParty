@@ -74,6 +74,7 @@ export default function TimerPage() {
       lastBeepSecRef.current = null;
       endTsRef.current = performance.now() + ms;
       setRunning(true);
+      setExpanded(true);
       return;
     }
     if (running) {
@@ -81,6 +82,7 @@ export default function TimerPage() {
     } else {
       endTsRef.current = performance.now() + remainingMs;
       setRunning(true);
+      setExpanded(true);
     }
   }
 
@@ -172,24 +174,32 @@ export default function TimerPage() {
       )}
 
       {expanded && (
-        <div className="flex items-center justify-between">
-          <span className="eyebrow">Temporizador de mesa</span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setSoundOn((v) => !v)}
-              className="flex size-10 items-center justify-center rounded-xl border border-line-strong bg-surface text-zinc-200"
-            >
-              {soundOn ? <Volume2 className="size-4 text-violet-300" /> : <VolumeX className="size-4 text-zinc-500" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setExpanded(false)}
-              className="flex size-10 items-center justify-center rounded-xl border border-line-strong bg-surface text-zinc-200"
-            >
-              <Minimize2 className="size-4" />
-            </button>
-          </div>
+        <div className="flex items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={resetTimer}
+            className="flex h-9 items-center gap-1.5 rounded-xl border border-line-strong bg-surface/90 px-3 text-xs font-bold text-zinc-200"
+          >
+            <RotateCcw className="size-3.5" /> Reiniciar
+          </button>
+          <button
+            type="button"
+            onClick={toggleRun}
+            className="flex h-9 items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 text-xs font-bold text-white"
+          >
+            {running ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+            {running ? 'Pausa' : 'Play'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRunning(false);
+              setExpanded(false);
+            }}
+            className="flex h-9 items-center gap-1.5 rounded-xl border border-line-strong bg-surface/90 px-3 text-xs font-bold text-zinc-200"
+          >
+            <Minimize2 className="size-3.5" /> Volver
+          </button>
         </div>
       )}
 

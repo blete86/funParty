@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeftRight, ArrowUp, Check, Play, Star, UserPlus, X } from 'lucide-react';
+import { ArrowDown, ArrowLeftRight, ArrowUp, Check, ChevronDown, ChevronUp, Play, Star, UserPlus, X } from 'lucide-react';
 import { useDisplayPrefs } from '../lib/displayPrefs';
 import { haptic } from '../lib/sound';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -86,12 +86,15 @@ export default function NewMatch() {
   const { layoutMode } = useDisplayPrefs();
   const isWide = layoutMode !== 'mobile';
   const [starting, setStarting] = useState(false);
+  const [showAllGames, setShowAllGames] = useState(false);
   const prefilled = useRef(false);
 
   const game = games.find((g) => g.id === gameId) ?? null;
   const visibleGames = useMemo(() => {
     const t = norm(q);
-    return games.filter((g) => (!g.hidden || g.id === gameId) && (!t || norm(`${g.name} ${g.manufacturer}`).includes(t)));
+    return games
+      .filter((g) => (!g.hidden || g.id === gameId) && (!t || norm(`${g.name} ${g.manufacturer}`).includes(t)))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
   }, [games, q, gameId]);
 
   // "Nueva partida con los mismos jugadores": ?desde=<id de partida>
@@ -297,20 +300,51 @@ export default function NewMatch() {
 
       <Step n={1} title="Juego">
         <input className="field" placeholder="Buscar juego..." value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="no-scrollbar -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
-          {visibleGames.map((g) => (
-            <button
-              key={g.id}
-              onClick={() => setGameId(g.id)}
-              aria-pressed={gameId === g.id}
-              className={cn('flex w-[78px] shrink-0 flex-col items-center gap-1.5 rounded-2xl border bg-surface p-2', gameId === g.id ? 'border-2' : 'border-line')}
-              style={gameId === g.id ? { borderColor: g.color, background: alpha(g.color, 0.12) } : undefined}
-            >
-              <GameIcon game={g} alt="" className="size-12" />
-              <span className="w-full truncate text-center text-[11px] font-semibold">{g.name}</span>
-            </button>
-          ))}
-        </div>
+        {(() => {
+          const cols = isWide ? 6 : 4;
+          const cap = cols * 4;
+          const hasMore = visibleGames.length > cap;
+          const shown = showAllGames ? visibleGames : visibleGames.slice(0, cap);
+          return (
+            <>
+              <div className={cn('mt-3 grid gap-2', isWide ? 'grid-cols-6' : 'grid-cols-4')}>
+                {shown.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setGameId(g.id)}
+                    aria-pressed={gameId === g.id}
+                    className={cn(
+                      'flex flex-col items-center gap-1.5 rounded-2xl border bg-surface p-2',
+                      gameId === g.id ? 'border-2' : 'border-line',
+                    )}
+                    style={gameId === g.id ? { borderColor: g.color, background: alpha(g.color, 0.12) } : undefined}
+                  >
+                    <GameIcon game={g} alt="" className="size-12" />
+                    <span className="w-full truncate text-center text-[11px] font-semibold">{g.name}</span>
+                  </button>
+                ))}
+              </div>
+              {hasMore && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllGames((v) => !v)}
+                  className="mt-2.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-surface text-xs font-semibold text-zinc-300 hover:bg-surface-2"
+                >
+                  {showAllGames ? (
+                    <>
+                      Mostrar menos <ChevronUp className="size-4" />
+                    </>
+                  ) : (
+                    <>
+                      Mostrar más ({visibleGames.length - cap} más) <ChevronDown className="size-4" />
+                    </>
+                  )}
+                </button>
+              )}
+            </>
+          );
+        })()}
         {game && <p className="mt-2 text-sm text-zinc-400">{game.description}</p>}
       </Step>
 

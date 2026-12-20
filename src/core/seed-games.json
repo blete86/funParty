@@ -67,7 +67,18 @@
     "id": "skyjo",
     "is_custom": false,
     "sort_order": 0,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "30 min",
+    "similar_games": [
+      {
+        "name": "Cabo",
+        "reason": "Mecánica de memoria y descarte con puntuación baja."
+      },
+      {
+        "name": "Golf de cartas",
+        "reason": "Objetivo similar de reducir cartas boca abajo."
+      }
+    ]
   },
   {
     "name": "Flip 7",
@@ -132,7 +143,18 @@
     "id": "flip7",
     "is_custom": false,
     "sort_order": 1,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "20 min",
+    "similar_games": [
+      {
+        "name": "Blackjack",
+        "reason": "Tentación de plantarse o arriesgarse a pasarse."
+      },
+      {
+        "name": "No Thanks!",
+        "reason": "Rondas rápidas de presión sobre tu suerte."
+      }
+    ]
   },
   {
     "name": "La Cuenta",
@@ -201,7 +223,18 @@
     "id": "la-cuenta",
     "is_custom": false,
     "sort_order": 2,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "25 min",
+    "similar_games": [
+      {
+        "name": "Chinchón",
+        "reason": "Cierre de mano y control de puntos acumulados."
+      },
+      {
+        "name": "UNO",
+        "reason": "Partidas dinámicas con cortes y cambios de ritmo."
+      }
+    ]
   },
   {
     "name": "UNO",
@@ -259,7 +292,18 @@
     "id": "uno",
     "is_custom": false,
     "sort_order": 3,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "20 min",
+    "similar_games": [
+      {
+        "name": "UNO Team",
+        "reason": "Misma base de cartas con juego por parejas."
+      },
+      {
+        "name": "Virus!",
+        "reason": "Interacción directa y bloqueos entre jugadores."
+      }
+    ]
   },
   {
     "name": "UNO Team",
@@ -319,7 +363,18 @@
     "id": "uno-team",
     "is_custom": false,
     "sort_order": 4,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "25 min",
+    "similar_games": [
+      {
+        "name": "UNO",
+        "reason": "La versión clásica individual."
+      },
+      {
+        "name": "Trio",
+        "reason": "Comunicación y deducción ligera en mesa."
+      }
+    ]
   },
   {
     "name": "Virus!",
@@ -377,7 +432,18 @@
     "id": "virus",
     "is_custom": false,
     "sort_order": 5,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "20 min",
+    "similar_games": [
+      {
+        "name": "Exploding Kittens",
+        "reason": "Piques rápidos y cartas de ataque entre amigos."
+      },
+      {
+        "name": "Love Letter",
+        "reason": "Eliminación ágil con rondas cortas."
+      }
+    ]
   },
   {
     "name": "Pili Pili",
@@ -438,7 +504,18 @@
     "id": "pili-pili",
     "is_custom": false,
     "sort_order": 6,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "15 min",
+    "similar_games": [
+      {
+        "name": "Exploding Kittens",
+        "reason": "Ambiente de fiesta y giros inesperados."
+      },
+      {
+        "name": "Sushi Go!",
+        "reason": "Rondas cortas ideales para abrir la noche."
+      }
+    ]
   },
   {
     "name": "Trio",
@@ -497,7 +574,18 @@
     "id": "trio",
     "is_custom": false,
     "sort_order": 7,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "15 min",
+    "similar_games": [
+      {
+        "name": "Love Letter",
+        "reason": "Deducción rápida con pocas cartas en mano."
+      },
+      {
+        "name": "6 Nimmt!",
+        "reason": "Cálculo ligero y partidas ágiles."
+      }
+    ]
   },
   {
     "name": "Sushi Go!",
@@ -559,7 +647,18 @@
     "id": "sushi-go",
     "is_custom": false,
     "sort_order": 8,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "20 min",
+    "similar_games": [
+      {
+        "name": "7 Wonders",
+        "reason": "Mecánica de draft simultáneo de cartas."
+      },
+      {
+        "name": "Flip 7",
+        "reason": "Decisiones rápidas de riesgo y recompensa."
+      }
+    ]
   },
   {
     "name": "6 Nimmt!",
@@ -621,7 +720,18 @@
     "id": "6-nimmt",
     "is_custom": false,
     "sort_order": 9,
-    "hidden": true
+    "hidden": true,
+    "duration_text": "30 min",
+    "similar_games": [
+      {
+        "name": "UNO",
+        "reason": "Fácil de explicar y con mucho pique en mesa."
+      },
+      {
+        "name": "Cabo",
+        "reason": "Gestión de números bajos para evitar sustos."
+      }
+    ]
   },
   {
     "name": "Love Letter",
@@ -688,7 +798,18 @@
     "id": "love-letter",
     "is_custom": false,
     "sort_order": 10,
-    "hidden": true
+    "hidden": true,
+    "duration_text": "15 min",
+    "similar_games": [
+      {
+        "name": "Trio",
+        "reason": "Rondas cortas con alta rejugabilidad."
+      },
+      {
+        "name": "Virus!",
+        "reason": "Piques directos en pocos minutos."
+      }
+    ]
   },
   {
     "name": "Chinchón",
@@ -742,7 +863,18 @@
     "id": "chinchon",
     "is_custom": false,
     "sort_order": 11,
-    "hidden": true
+    "hidden": true,
+    "duration_text": "35 min",
+    "similar_games": [
+      {
+        "name": "La Cuenta",
+        "reason": "Cierre de ronda y suma de cartas restantes."
+      },
+      {
+        "name": "Skyjo",
+        "reason": "Minimizar puntos ronda a ronda."
+      }
+    ]
   },
   {
     "name": "Cabo",
@@ -800,7 +932,18 @@
     "id": "cabo",
     "is_custom": false,
     "sort_order": 12,
-    "hidden": true
+    "hidden": true,
+    "duration_text": "25 min",
+    "similar_games": [
+      {
+        "name": "Skyjo",
+        "reason": "Memoria de cartas propias y cambio estratégico."
+      },
+      {
+        "name": "Love Letter",
+        "reason": "Tensión hasta el último turno."
+      }
+    ]
   },
   {
     "name": "Exploding Kittens",
@@ -860,7 +1003,18 @@
     "id": "exploding-kittens",
     "is_custom": false,
     "sort_order": 13,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "15 min",
+    "similar_games": [
+      {
+        "name": "Virus!",
+        "reason": "Cartas de sabotaje y defensa entre amigos."
+      },
+      {
+        "name": "Pili Pili",
+        "reason": "Ritmo rápido para grupos."
+      }
+    ]
   },
   {
     "id": "cubilete",
@@ -928,7 +1082,18 @@
     "sort_order": 14,
     "hidden": false,
     "ai_status": null,
-    "ai_error": null
+    "ai_error": null,
+    "duration_text": "25 min",
+    "similar_games": [
+      {
+        "name": "Yahtzee",
+        "reason": "Hasta 3 tiradas buscando combinaciones."
+      },
+      {
+        "name": "Generala",
+        "reason": "Cubilete y puntuación por categorías."
+      }
+    ]
   },
   {
     "name": "Dominó",
@@ -991,7 +1156,14 @@
     "id": "domino",
     "is_custom": false,
     "sort_order": 15,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "25 min",
+    "similar_games": [
+      {
+        "name": "UNO",
+        "reason": "Alternativa rápida de mesa."
+      }
+    ]
   },
   {
     "name": "Exploding Minions",
@@ -1059,7 +1231,14 @@
     "id": "7f79afff-192c-4c3a-8533-9f04efdd8d43",
     "is_custom": true,
     "sort_order": 100,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "25 min",
+    "similar_games": [
+      {
+        "name": "UNO",
+        "reason": "Alternativa rápida de mesa."
+      }
+    ]
   },
   {
     "name": "Flip 7: With a Vengeance",
@@ -1128,7 +1307,14 @@
     "id": "701a548b-d5f1-40dd-ab56-a1274d097d75",
     "is_custom": true,
     "sort_order": 100,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "25 min",
+    "similar_games": [
+      {
+        "name": "UNO",
+        "reason": "Alternativa rápida de mesa."
+      }
+    ]
   },
   {
     "name": "Skull King",
@@ -1196,7 +1382,14 @@
     "id": "175bef58-a502-4d68-b0be-c6d145d5f953",
     "is_custom": true,
     "sort_order": 100,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "25 min",
+    "similar_games": [
+      {
+        "name": "UNO",
+        "reason": "Alternativa rápida de mesa."
+      }
+    ]
   },
   {
     "name": "Zombie Kittens",
@@ -1264,6 +1457,13 @@
     "id": "70585564-f69a-4fe7-b257-c203dc3fab32",
     "is_custom": true,
     "sort_order": 100,
-    "hidden": false
+    "hidden": false,
+    "duration_text": "25 min",
+    "similar_games": [
+      {
+        "name": "UNO",
+        "reason": "Alternativa rápida de mesa."
+      }
+    ]
   }
 ]

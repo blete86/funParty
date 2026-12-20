@@ -39,9 +39,7 @@ export function LayoutModeButton({ compact = false }: { compact?: boolean }) {
       className={cn(
         'inline-flex items-center justify-center gap-1.5 rounded-xl border transition-colors',
         compact ? 'size-9' : 'h-9 px-2.5 text-xs font-semibold',
-        layoutMode !== 'mobile'
-          ? 'border-cyan-500/45 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
-          : 'border-line-strong bg-surface/80 text-zinc-300 hover:bg-surface-2',
+        'border-cyan-500/50 bg-cyan-500/15 text-cyan-100 shadow-[0_0_20px_-6px_rgba(34,211,238,0.55)] hover:bg-cyan-500/25',
       )}
     >
       <Icon className="size-4 shrink-0" />

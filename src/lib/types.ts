@@ -31,6 +31,8 @@ export interface Game {
   setup: string[];
   scoring_notes: string[];
   rules_url: string;
+  duration_text: string;
+  similar_games: { name: string; reason: string }[];
   image_url: string | null;
   images: string[];
   bgg_id: number | null;

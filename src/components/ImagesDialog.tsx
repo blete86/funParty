@@ -1,17 +1,19 @@
-import { ImagePlus, Link2, Loader2, Star, Trash2 } from 'lucide-react';
+import { ImagePlus, Link2, Loader2, Search, Star, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { keys, useInvalidate } from '../hooks/queries';
-import { api, LOCAL_MODE } from '../lib/api';
+import { api } from '../lib/api';
+import { extractBggId, fetchBggDetails, fetchBggGallery } from '../lib/bgg';
 import type { Game } from '../lib/types';
 import { cn, imageFileToDataUrl } from '../lib/utils';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 
-/** "Imágenes de <juego>": subir foto, pegar enlace, importar de BGG, elegir icono (★) y quitar. */
 export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolean; onClose: () => void }) {
   const [url, setUrl] = useState('');
-  const [bgg, setBgg] = useState('');
+  const [bgg, setBgg] = useState(game.rules_url?.includes('boardgamegeek.com') ? game.rules_url : '');
+  const [bggCandidates, setBggCandidates] = useState<string[]>([]);
+  const [galleryPage, setGalleryPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const invalidate = useInvalidate();
@@ -47,13 +49,29 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
     setUrl('');
   }
 
-  async function importBgg() {
+  async function importBgg(nextPage = 1) {
+    const id = extractBggId(bgg.trim()) ?? game.bgg_id;
+    if (!id) return toast.error('Pega un enlace válido de BoardGameGeek (ej. https://boardgamegeek.com/boardgame/341164/...)');
     setBusy(true);
     try {
-      await api.games.importBgg(game.id, bgg.trim());
-      await invalidate(keys.games, keys.game(game.id));
-      setBgg('');
-      toast.success('Imágenes importadas');
+      if (nextPage === 1) {
+        const det = await fetchBggDetails(id);
+        const imgs = det?.images ?? [];
+        setBggCandidates(imgs);
+        setGalleryPage(1);
+        if (imgs.length) {
+          const merged = Array.from(new Set([...game.images, ...imgs.slice(0, 4)]));
+          await save(merged, game.image_url ?? merged[0] ?? null);
+          toast.success(`Importadas ${Math.min(4, imgs.length)} imágenes de BGG`);
+        } else {
+          toast.message('No se encontraron imágenes directas (comprueba tu Worker en Ajustes › Nube)');
+        }
+      } else {
+        const more = await fetchBggGallery(id, nextPage);
+        setGalleryPage(nextPage);
+        setBggCandidates((prev) => Array.from(new Set([...prev, ...more])));
+        toast.success(more.length ? `Cargadas ${more.length} imágenes más` : 'No hay más imágenes en esta galería');
+      }
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -72,7 +90,10 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
         {game.images.length > 0 && (
           <div className="grid grid-cols-3 gap-2">
             {game.images.map((src) => (
-              <div key={src.slice(0, 120) + src.length} className={cn('relative aspect-square overflow-hidden rounded-xl border-2', game.image_url === src ? 'border-violet-500' : 'border-transparent')}>
+              <div
+                key={src.slice(0, 120) + src.length}
+                className={cn('relative aspect-square overflow-hidden rounded-xl border-2', game.image_url === src ? 'border-violet-500' : 'border-transparent')}
+              >
                 <img src={src} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
                 <button
                   aria-label="Usar como icono"
@@ -81,7 +102,11 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                 >
                   <Star className={cn('size-3.5', game.image_url === src && 'fill-amber-400 text-amber-400')} />
                 </button>
-                <button aria-label="Quitar imagen" onClick={() => remove(src)} className="absolute right-1 bottom-1 rounded-lg bg-black/70 p-1.5 text-rose-300">
+                <button
+                  aria-label="Quitar imagen"
+                  onClick={() => remove(src)}
+                  className="absolute right-1 bottom-1 rounded-lg bg-black/70 p-1.5 text-rose-300"
+                >
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
@@ -98,17 +123,44 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
             <Link2 className="size-4" />
           </Button>
         </div>
-        {!LOCAL_MODE && (
-        <div className="rounded-2xl border border-line p-3">
-          <p className="mb-2 text-xs text-zinc-400">Importar imágenes oficiales: pega el enlace del juego en boardgamegeek.com</p>
+
+        <div className="space-y-2 rounded-2xl border border-line p-3">
+          <p className="text-xs text-zinc-400">Importar y buscar más imágenes en BoardGameGeek</p>
           <div className="flex gap-2">
-            <input className="field h-10 flex-1 text-sm" placeholder="https://boardgamegeek.com/boardgame/…" value={bgg} onChange={(e) => setBgg(e.target.value)} />
-            <Button variant="outline" className="h-10" onClick={importBgg} disabled={!bgg.trim() || busy}>
-              Importar
+            <input
+              className="field h-10 flex-1 text-sm"
+              placeholder="https://boardgamegeek.com/boardgame/341164/..."
+              value={bgg}
+              onChange={(e) => setBgg(e.target.value)}
+            />
+            <Button variant="outline" className="h-10" onClick={() => void importBgg(1)} disabled={busy}>
+              <Search className="size-3.5" /> Buscar
             </Button>
           </div>
+          {bggCandidates.length > 0 && (
+            <>
+              <div className="grid grid-cols-4 gap-1.5 pt-1">
+                {bggCandidates.map((cand) => {
+                  const added = game.images.includes(cand);
+                  return (
+                    <button
+                      key={cand}
+                      type="button"
+                      onClick={() => void add(cand)}
+                      className={cn('relative aspect-square overflow-hidden rounded-lg border', added ? 'border-emerald-400 opacity-60' : 'border-line hover:border-violet-400')}
+                      title={added ? 'Ya añadida' : 'Toca para añadir'}
+                    >
+                      <img src={cand} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                    </button>
+                  );
+                })}
+              </div>
+              <Button variant="secondary" size="sm" className="w-full" onClick={() => void importBgg(galleryPage + 1)} disabled={busy}>
+                Buscar más imágenes (pág. {galleryPage + 1})
+              </Button>
+            </>
+          )}
         </div>
-        )}
       </div>
     </Dialog>
   );

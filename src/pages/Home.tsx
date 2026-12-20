@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Cloud, Library, Loader2, Mic, Plus, Timer } from 'lucide-react';
+import { ChevronRight, Cloud, Loader2, Mic, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -53,9 +53,9 @@ export default function Home() {
         <div className="flex items-center gap-3.5">
           <BrandLogo size="lg" />
           <div>
-            <p className="eyebrow">Marcador de cartas y dados</p>
+            <p className="eyebrow">Puntuaciones de Juegos</p>
             <h1 className="mt-0.5 text-4xl font-extrabold tracking-[-0.025em] text-zinc-50 sm:text-5xl">
-              Fun Party<span className="text-violet-500">.</span>
+              Fun Party
             </h1>
           </div>
         </div>
@@ -73,42 +73,22 @@ export default function Home() {
             ) : (
               <Cloud className={cn('size-4', cloud.ready ? 'text-cyan-300' : 'text-zinc-500')} />
             )}
-            <span
-              className={cn(
-                'absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-[#090A10]',
-                syncedDotColor,
-              )}
-            />
+            <span className={cn('absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-[#090A10]', syncedDotColor)} />
           </button>
           <LayoutModeButton />
         </div>
       </header>
 
       <p className="mb-5 max-w-md text-sm leading-relaxed text-zinc-400">
-        Junta a la peña y deja que la app lleve las cuentas en local. Puedes hablarle con el micro.
+        Reúnete con amigos y familia, coge tus juegos favoritos y comienza la diversión...
       </p>
 
-      <div className="flex flex-wrap gap-2">
-        <Link
-          to="/nueva"
-          className="flex h-14 min-w-[170px] flex-1 items-center justify-center gap-2 rounded-[18px] bg-violet-600 font-bold text-white transition-colors hover:bg-violet-500"
-        >
-          <Plus className="size-5" /> Nueva partida
-        </Link>
-        <Link
-          to="/juegos"
-          className="flex h-14 items-center justify-center gap-2 rounded-[18px] border border-line-strong bg-surface-3/30 px-5 font-medium text-zinc-100 hover:bg-surface-3"
-        >
-          <Library className="size-4" /> Juegos
-        </Link>
-        <Link
-          to="/reloj"
-          className="flex h-14 items-center justify-center gap-2 rounded-[18px] border border-line-strong bg-surface-3/30 px-4 font-medium text-zinc-100 hover:bg-surface-3"
-          title="Temporizador gigante con alarma para juegos de mesa"
-        >
-          <Timer className="size-4 text-violet-300" /> Reloj
-        </Link>
-      </div>
+      <Link
+        to="/nueva"
+        className="flex h-14 w-full items-center justify-center gap-2 rounded-[18px] bg-violet-600 font-bold text-white transition-colors hover:bg-violet-500"
+      >
+        <Plus className="size-5" /> Nueva partida
+      </Link>
 
       <section className="mt-8">
         <div className="mb-3 flex items-center justify-between">

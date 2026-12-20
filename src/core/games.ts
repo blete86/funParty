@@ -26,7 +26,7 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   if (has('name')) g.name = str(body.name, 80) || g.name;
   if (has('emoji')) g.emoji = str(body.emoji, 16) || g.emoji;
   if (has('color')) g.color = str(body.color, 9) || g.color;
-  for (const k of ['category', 'description', 'manufacturer', 'objective', 'rules_url'] as const)
+  for (const k of ['category', 'description', 'manufacturer', 'objective', 'rules_url', 'duration_text'] as const)
     if (has(k)) g[k] = str(body[k], 2000);
   if (has('entry_label')) g.entry_label = str(body.entry_label, 24) || 'puntos';
   for (const k of ['rules', 'setup', 'scoring_notes', 'aliases'] as const) if (has(k)) g[k] = strList(body[k]);
@@ -89,6 +89,8 @@ export function blankGame(id: string, sortOrder: number): GameDoc {
     setup: [],
     scoring_notes: [],
     rules_url: '',
+    duration_text: '25 min',
+    similar_games: [],
     image_url: null,
     images: [],
     bgg_id: null,
@@ -101,4 +103,4 @@ export function blankGame(id: string, sortOrder: number): GameDoc {
   };
 }
 
-export const sortGames = (games: GameDoc[]) => [...games].sort((a, b) => a.sort_order - b.sort_order);
+export const sortGames = (games: GameDoc[]) => [...games].sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));

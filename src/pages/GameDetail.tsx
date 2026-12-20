@@ -1,4 +1,5 @@
-import { ArrowLeft, ExternalLink, Eye, EyeOff, ImageIcon, Loader2, Play, RotateCcw, SlidersHorizontal, Star, Users, X } from 'lucide-react';
+import { ArrowLeft, Clock, ExternalLink, Eye, EyeOff, ImageIcon, Loader2, Play, RotateCcw, SlidersHorizontal, Sparkles, Star, Users, X } from 'lucide-react';
+import { Dialog } from '../components/ui/Dialog';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -87,6 +88,7 @@ export default function GameDetail() {
   const [editing, setEditing] = useState(false);
   const [managing, setManaging] = useState(false);
   const [viewer, setViewer] = useState<string | null>(null);
+  const [similarOpen, setSimilarOpen] = useState(false);
   const invalidate = useInvalidate();
   const ai = useAiAvailability();
   const deviceAi = useDeviceAiGeneration();
@@ -126,9 +128,16 @@ export default function GameDetail() {
             </p>
             <h1 className="mt-0.5 text-3xl font-extrabold tracking-tight">{game.name}</h1>
             {game.manufacturer && <p className="text-sm text-zinc-400">{game.manufacturer}</p>}
-            <span className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1 text-xs text-zinc-300">
-              <Users className="size-3.5" /> {game.min_players}–{game.max_players} jugadores
-            </span>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1 text-xs text-zinc-300">
+                <Users className="size-3.5" /> {game.min_players}–{game.max_players} jugadores
+              </span>
+              {game.duration_text && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1 text-xs text-zinc-300">
+                  <Clock className="size-3.5" /> ~{game.duration_text}
+                </span>
+              )}
+            </div>
           </div>
         </div>
         {game.ai_status === 'pending' && (
@@ -168,6 +177,15 @@ export default function GameDetail() {
           </Link>
           <button aria-label="Editar parámetros" onClick={() => setEditing(true)} className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface hover:bg-surface-2">
             <SlidersHorizontal className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Juegos similares"
+            title="Juegos similares o alternativas"
+            onClick={() => setSimilarOpen(true)}
+            className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-violet-300 hover:bg-surface-2"
+          >
+            <Sparkles className="size-4" />
           </button>
           <button
             aria-label={game.hidden ? 'Mostrar juego' : 'Ocultar juego'}
@@ -217,6 +235,27 @@ export default function GameDetail() {
         <GameRules game={game} />
       </div>
 
+      <Dialog
+        open={similarOpen}
+        onClose={() => setSimilarOpen(false)}
+        title={`Alternativas similares a ${game.name}`}
+        description="Juegos o mecánicas parecidas para variar en la mesa."
+      >
+        <div className="space-y-2.5 pt-2">
+          {(game.similar_games ?? []).length > 0 ? (
+            game.similar_games.map((item) => (
+              <div key={item.name} className="rounded-2xl border border-line bg-surface p-3">
+                <p className="font-bold text-zinc-100">{item.name}</p>
+                <p className="mt-1 text-xs text-zinc-400">{item.reason}</p>
+              </div>
+            ))
+          ) : (
+            <p className="text-sm text-zinc-400">
+              Prueba con juegos de la misma categoría ({game.category || 'cartas/mesa'}) o pulsa «Completar con IA» al editar.
+            </p>
+          )}
+        </div>
+      </Dialog>
       <GameFormDialog open={editing} onClose={() => setEditing(false)} game={game} />
       <ImagesDialog open={managing} onClose={() => setManaging(false)} game={game} />
       {createPortal(
