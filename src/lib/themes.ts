@@ -234,7 +234,7 @@ export const APP_LOGOS: readonly AppLogoSpec[] = [
   { id: 'logo-2', pairedTheme: 'plum-silver', name: 'Logo 2 · Ciruela & Plata', tag: 'Tu Pack #2' },
   { id: 'logo-3', pairedTheme: 'navy-ice', name: 'Logo 3 · Marino & Hielo', tag: 'Tu Pack #3' },
   { id: 'logo-4', pairedTheme: 'obsidian-gold', name: 'Logo 4 · Obsidiana & Oro', tag: 'Tu Pack #4' },
-  { id: 'logo-5', pairedTheme: 'ivory-teal', name: 'Logo 5 · Escudo Aguamarina', tag: 'Tu Pack #5' },
+  { id: 'logo-5', pairedTheme: 'ivory-teal', name: 'Logo 5 · Fun Party Dado & Cartas', tag: 'Fun Party 3D' },
   { id: 'logo-6', pairedTheme: 'crimson-crest', name: 'Logo 6 · Blasón Real', tag: 'Tu Pack #6' },
   { id: 'logo-7', pairedTheme: 'emerald-crown', name: 'Logo 7 · Corona Esmeralda', tag: 'Club IA #7' },
   { id: 'logo-8', pairedTheme: 'prisma-aurora', name: 'Logo 8 · Meeple Campeón', tag: 'Prisma Aurora' },
@@ -425,8 +425,8 @@ export const APP_THEMES: readonly AppThemeSpec[] = [
   {
     id: 'ivory-teal',
     pairedLogo: 'logo-5',
-    name: '5 · Escudo Aguamarina',
-    subtitle: 'Acorde al Logo 5 (Verde mar, petróleo y crema cálido)',
+    name: '5 · Fun Party Dado & Cartas',
+    subtitle: 'Acorde al Logo 5 (Dado turquesa, abanico de cartas y púrpura 3D)',
     dark: makeDarkPalette({
       page: '#09181d',
       navBg: '#0d2128',
@@ -606,7 +606,7 @@ const STORAGE_KEY = 'funparty.appearance.v3';
 export const APPEARANCE_EVENT = 'funparty:appearance';
 
 export const DEFAULT_APPEARANCE: BrandAppearanceState = {
-  logoId: 'logo-9',
+  logoId: 'logo-5',
   themeId: 'prisma-aurora',
   designSystem: 'prisma',
   colorScheme: 'dark',
