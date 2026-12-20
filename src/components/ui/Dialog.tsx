@@ -48,7 +48,7 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.16 }}
             className={cn(
-              'relative flex max-h-[92dvh] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-line bg-[#11131d] shadow-2xl',
+              'relative flex max-h-[92dvh] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl',
               className,
             )}
           >
@@ -95,7 +95,7 @@ export function Sheet({ open, onClose, title, description, children, className }
             exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 32, stiffness: 320 }}
             className={cn(
-              'safe-bottom absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-line bg-[#11131d]',
+              'safe-bottom absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-line bg-surface',
               className,
             )}
           >

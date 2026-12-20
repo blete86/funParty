@@ -26,24 +26,19 @@ function parseMinutes(dur?: string): number {
 function GameCover({ game }: { game: Game }) {
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
   return (
-    <div
-      className="relative flex h-full w-full items-center justify-center overflow-hidden p-2.5"
-      style={{
-        background: `radial-gradient(circle at 50% 35%, ${alpha(game.color, 0.32)}, ${alpha(game.color, 0.08)} 75%)`,
-      }}
-    >
-      {game.image_url && state === 'ok' && (
-        <img
-          src={game.image_url}
-          alt=""
+    <div className="flex w-full items-center justify-center px-3 pt-3.5 pb-1">
+      {(!game.image_url || state !== 'ok') && (
+        <div
+          className={cn(
+            'flex h-36 w-full items-center justify-center rounded-2xl border-2 text-5xl',
+            state === 'ok' && 'hidden',
+          )}
+          style={{ background: alpha(game.color, 0.14), borderColor: alpha(game.color, 0.4) }}
           aria-hidden
-          referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-25 blur-xl"
-        />
+        >
+          {game.emoji}
+        </div>
       )}
-      <span aria-hidden className={cn('text-5xl transition-opacity', state === 'ok' ? 'opacity-0' : 'opacity-100')}>
-        {game.emoji}
-      </span>
       {game.image_url && state !== 'error' && (
         <img
           src={game.image_url}
@@ -52,9 +47,10 @@ function GameCover({ game }: { game: Game }) {
           referrerPolicy="no-referrer"
           onLoad={() => setState('ok')}
           onError={() => setState('error')}
+          style={{ borderColor: alpha(game.color, 0.5) }}
           className={cn(
-            'absolute inset-0 m-auto max-h-[88%] max-w-[88%] rounded-xl object-contain drop-shadow-[0_8px_18px_rgba(0,0,0,0.65)] transition-opacity duration-300',
-            state === 'ok' ? 'opacity-100' : 'opacity-0',
+            'block h-auto max-h-44 w-auto max-w-full rounded-2xl border-2 shadow-[0_8px_22px_-8px_rgba(0,0,0,0.5)] transition-opacity duration-200',
+            state === 'ok' ? 'opacity-100' : 'h-0 opacity-0',
           )}
         />
       )}
@@ -519,11 +515,8 @@ export function GamesManager() {
                   onClick={() => navigate(`/juegos/${g.id}`)}
                   className="card flex w-full flex-col overflow-hidden text-left transition-all hover:border-line-strong hover:bg-surface-2/50 active:scale-[0.99]"
                 >
-                  {/* Vitrina completa de portada sin recortar */}
-                  <div
-                    className="relative h-44 w-full shrink-0 border-b sm:h-48"
-                    style={{ borderBottomColor: alpha(g.color, 0.55) }}
-                  >
+                  {/* Portada adaptada a su proporción natural con bordes redondeados y borde acorde al tema */}
+                  <div className="relative w-full shrink-0">
                     <GameCover game={g} />
                     {g.category && (
                       <span

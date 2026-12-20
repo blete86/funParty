@@ -3,7 +3,7 @@ import { ChevronRight, Cloud, Loader2, Mic, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { LayoutModeButton } from '../components/AppShell';
+import { LayoutModeButton, QuickSchemeButton } from '../components/AppShell';
 import { BrandLogo } from '../components/BrandLogo';
 import { GameIcon } from '../components/GameIcon';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -73,8 +73,9 @@ export default function Home() {
             ) : (
               <Cloud className={cn('size-4', cloud.ready ? 'text-cyan-300' : 'text-zinc-500')} />
             )}
-            <span className={cn('absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-[#090A10]', syncedDotColor)} />
+            <span className={cn('absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-page', syncedDotColor)} />
           </button>
+          <QuickSchemeButton compact />
           <LayoutModeButton />
         </div>
       </header>

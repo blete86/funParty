@@ -65,7 +65,7 @@ export function WinnerOverlay({
             initial={{ scale: 0.85, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             transition={{ type: 'spring', damping: 18 }}
-            className="relative w-full max-w-sm rounded-3xl border border-violet-500/40 bg-[#171427] p-5 text-center shadow-[0_0_80px_-10px_rgba(139,92,246,0.6)]"
+            className="relative w-full max-w-sm rounded-3xl border border-violet-500/40 bg-surface p-5 text-center shadow-[0_0_80px_-10px_rgba(139,92,246,0.6)]"
           >
             <p className="text-[11px] font-bold tracking-[0.2em] text-violet-300 uppercase">
               {match.game_emoji} {match.game_name} · Fin de partida

@@ -1,6 +1,7 @@
-import { Maximize2, Minimize2, Pause, Play, Plus, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Pause, Play, Plus, RotateCcw, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { PageHeader } from '../components/AppShell';
+import { useNavigate } from 'react-router-dom';
+import { Dialog } from '../components/ui/Dialog';
 import { haptic, playTimerBeep } from '../lib/sound';
 import { unlockAudioOutput } from '../lib/speech';
 import { cn } from '../lib/utils';
@@ -28,18 +29,24 @@ function formatClock(ms: number): { main: string; tenths: string } {
   };
 }
 
+/**
+ * Temporizador de mesa 100 % a pantalla completa (adaptado a vertical, horizontal y mando de TV):
+ * - Reloj gigante centrado sin solapamientos en ninguna orientación.
+ * - Botones compactos de Reiniciar, Pausa/Play y Volver + ajuste rápido de tiempo en modal.
+ */
 export default function TimerPage() {
+  const navigate = useNavigate();
   const [durationSec, setDurationSec] = useState<number>(() => {
     const saved = Number(localStorage.getItem('funparty.timer.sec') || 60);
     return Number.isFinite(saved) && saved >= 5 ? saved : 60;
   });
-  const [customMin, setCustomMin] = useState('1');
-  const [customSec, setCustomSec] = useState('00');
+  const [customMin, setCustomMin] = useState(() => String(Math.floor(durationSec / 60)));
+  const [customSec, setCustomSec] = useState(() => String(durationSec % 60).padStart(2, '0'));
   const [remainingMs, setRemainingMs] = useState(durationSec * 1000);
   const [running, setRunning] = useState(false);
   const [finished, setFinished] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
-  const [expanded, setExpanded] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
 
   const endTsRef = useRef<number>(0);
   const lastBeepSecRef = useRef<number | null>(null);
@@ -60,8 +67,8 @@ export default function TimerPage() {
     e.preventDefault();
     const m = Math.max(0, Number(customMin) || 0);
     const s = Math.max(0, Number(customSec) || 0);
-    const total = Math.max(5, m * 60 + s);
-    selectDuration(total);
+    selectDuration(Math.max(5, m * 60 + s));
+    setConfigOpen(false);
   }
 
   function toggleRun() {
@@ -74,7 +81,6 @@ export default function TimerPage() {
       lastBeepSecRef.current = null;
       endTsRef.current = performance.now() + ms;
       setRunning(true);
-      setExpanded(true);
       return;
     }
     if (running) {
@@ -82,7 +88,6 @@ export default function TimerPage() {
     } else {
       endTsRef.current = performance.now() + remainingMs;
       setRunning(true);
-      setExpanded(true);
     }
   }
 
@@ -140,85 +145,87 @@ export default function TimerPage() {
   const isCritical = finished || (secLeft <= 10 && ratio <= 0.35) || secLeft <= 5;
   const isUrgentBlink = finished || (running && secLeft <= 5);
   const isWarning = !isCritical && (ratio <= 0.35 || secLeft <= 15);
-
   const { main, tenths } = formatClock(remainingMs);
 
   return (
-    <div className={cn(expanded && 'fixed inset-0 z-[75] flex flex-col justify-between overflow-y-auto bg-[#090A10] p-5')}>
-      {!expanded && (
-        <PageHeader
-          eyebrow="Utilidad de mesa"
-          title="Temporizador"
-          subtitle="Cuenta atrás gigante con avisos sonoros para cualquier juego de mesa."
-          action={
-            <div className="flex gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSoundOn((v) => !v)}
-                aria-label={soundOn ? 'Silenciar avisos' : 'Activar avisos sonoros'}
-                className="flex size-10 items-center justify-center rounded-xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
-              >
-                {soundOn ? <Volume2 className="size-4 text-violet-300" /> : <VolumeX className="size-4 text-zinc-500" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setExpanded(true)}
-                aria-label="Pantalla completa"
-                className="flex size-10 items-center justify-center rounded-xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
-              >
-                <Maximize2 className="size-4" />
-              </button>
-            </div>
-          }
-        />
-      )}
-
-      {expanded && (
-        <div className="flex items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={resetTimer}
-            className="flex h-9 items-center gap-1.5 rounded-xl border border-line-strong bg-surface/90 px-3 text-xs font-bold text-zinc-200"
-          >
-            <RotateCcw className="size-3.5" /> Reiniciar
-          </button>
-          <button
-            type="button"
-            onClick={toggleRun}
-            className="flex h-9 items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 text-xs font-bold text-white"
-          >
-            {running ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-            {running ? 'Pausa' : 'Play'}
-          </button>
+    <div className="fixed inset-0 z-[75] flex flex-col justify-between overflow-hidden bg-page p-4 sm:p-6">
+      {/* Barra superior compacta: Reiniciar · Pausa/Play · Volver + Tiempo/Sonido */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
               setRunning(false);
-              setExpanded(false);
+              navigate(-1);
             }}
-            className="flex h-9 items-center gap-1.5 rounded-xl border border-line-strong bg-surface/90 px-3 text-xs font-bold text-zinc-200"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3.5 text-xs font-bold text-zinc-100 hover:bg-surface-2"
           >
-            <Minimize2 className="size-3.5" /> Volver
+            <ArrowLeft className="size-4" /> Volver
+          </button>
+          <button
+            type="button"
+            onClick={resetTimer}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3.5 text-xs font-bold text-zinc-100 hover:bg-surface-2"
+          >
+            <RotateCcw className="size-4" /> Reiniciar
+          </button>
+          <button
+            type="button"
+            onClick={toggleRun}
+            className={cn(
+              'inline-flex h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-extrabold text-white shadow-md',
+              running ? 'bg-amber-600 hover:bg-amber-500' : 'bg-violet-600 hover:bg-violet-500',
+            )}
+          >
+            {running ? <Pause className="size-4 fill-current" /> : <Play className="size-4 fill-current" />}
+            {running ? 'Pausa' : finished ? 'Repetir' : 'Play'}
           </button>
         </div>
-      )}
 
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => addExtraSeconds(15)}
+            className="inline-flex h-10 items-center gap-1 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+            title="Sumar 15 segundos"
+          >
+            <Plus className="size-3.5" /> 15 s
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfigOpen(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+          >
+            <SlidersHorizontal className="size-3.5 text-violet-400" /> Tiempo
+          </button>
+          <button
+            type="button"
+            onClick={() => setSoundOn((v) => !v)}
+            aria-label={soundOn ? 'Silenciar avisos' : 'Activar avisos sonoros'}
+            className="flex size-10 items-center justify-center rounded-xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
+          >
+            {soundOn ? <Volume2 className="size-4 text-violet-400" /> : <VolumeX className="size-4 text-zinc-500" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Área central gigante a pantalla completa */}
       <div
         role="button"
         tabIndex={0}
         onClick={toggleRun}
         onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && (e.preventDefault(), toggleRun())}
         className={cn(
-          'relative my-2 flex flex-1 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[28px] border-2 px-4 py-10 transition-all select-none sm:py-14',
+          'relative my-3 flex min-h-0 flex-1 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[28px] border-2 px-4 transition-all select-none',
           isCritical
-            ? 'border-rose-500 bg-rose-950/55 shadow-[0_0_90px_-10px_rgba(244,63,94,0.65)]'
+            ? 'border-rose-500 bg-rose-950/65 text-white shadow-[0_0_90px_-10px_rgba(244,63,94,0.7)]'
             : isWarning
-              ? 'border-amber-500/80 bg-amber-950/35 shadow-[0_0_70px_-15px_rgba(245,158,11,0.45)]'
-              : 'border-violet-500/45 bg-surface shadow-[0_0_60px_-20px_rgba(139,92,246,0.4)]',
+              ? 'border-amber-500/85 bg-amber-950/45 text-white shadow-[0_0_70px_-15px_rgba(245,158,11,0.5)]'
+              : 'border-violet-500/50 bg-surface shadow-[0_0_60px_-20px_var(--color-violet-500)]',
           isUrgentBlink && 'animate-pulse',
         )}
       >
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2.5 bg-black/40">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3 bg-black/30">
           <div
             className={cn(
               'h-full transition-all duration-100',
@@ -230,115 +237,95 @@ export default function TimerPage() {
 
         <p
           className={cn(
-            'text-xs font-extrabold tracking-[0.25em] uppercase',
-            finished ? 'text-rose-300' : isCritical ? 'text-rose-300' : isWarning ? 'text-amber-300' : 'text-violet-300',
+            'text-xs font-extrabold tracking-[0.25em] uppercase sm:text-sm',
+            isCritical ? 'text-rose-200' : isWarning ? 'text-amber-200' : 'text-violet-400',
           )}
         >
-          {finished ? '¡Tiempo agotado!' : running ? 'En marcha · Toca para pausar' : 'Listo · Toca para iniciar'}
+          {finished ? '¡Tiempo agotado!' : running ? 'En marcha · Toca para pausar' : 'Toca o pulsa OK para iniciar'}
         </p>
 
         <div className="mt-2 flex items-baseline justify-center font-mono leading-none font-black tracking-tight">
           <span
             className={cn(
-              expanded ? 'text-[20vw] sm:text-[130px]' : 'text-7xl sm:text-8xl',
-              isCritical ? 'text-rose-200' : isWarning ? 'text-amber-200' : 'text-white',
+              'text-[min(23vw,34vh)]',
+              isCritical ? 'text-rose-100' : isWarning ? 'text-amber-100' : 'text-zinc-50',
             )}
           >
             {main}
           </span>
           {secLeft <= 10 && !finished && (
-            <span className="ml-1 text-3xl text-rose-300 sm:text-4xl">.{tenths}</span>
+            <span className="ml-1 text-[min(7vw,10vh)] text-rose-300">.{tenths}</span>
           )}
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <button
-          type="button"
-          onClick={resetTimer}
-          className="flex h-13 items-center justify-center gap-2 rounded-2xl border border-line-strong bg-surface text-sm font-bold text-zinc-200 hover:bg-surface-2"
-        >
-          <RotateCcw className="size-4" /> Reiniciar
-        </button>
-        <button
-          type="button"
-          onClick={toggleRun}
-          className={cn(
-            'flex h-13 items-center justify-center gap-2 rounded-2xl text-base font-extrabold text-white transition-colors',
-            running ? 'bg-amber-600 hover:bg-amber-500' : 'bg-violet-600 hover:bg-violet-500',
-          )}
-        >
-          {running ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
-          {running ? 'Pausar' : finished ? 'Repetir' : 'Iniciar'}
-        </button>
-        <button
-          type="button"
-          onClick={() => addExtraSeconds(15)}
-          className="flex h-13 items-center justify-center gap-1.5 rounded-2xl border border-line-strong bg-surface text-sm font-bold text-zinc-200 hover:bg-surface-2"
-        >
-          <Plus className="size-4" /> 15 s
-        </button>
+      {/* Tira rápida inferior de duraciones (1 toque o mando TV) */}
+      <div className="no-scrollbar flex items-center justify-center gap-1.5 overflow-x-auto pb-1">
+        {PRESETS_SECONDS.map((p) => (
+          <button
+            key={p.sec}
+            type="button"
+            onClick={() => selectDuration(p.sec)}
+            className={cn(
+              'h-9 shrink-0 rounded-xl border px-3 font-mono text-xs font-bold transition-colors',
+              durationSec === p.sec
+                ? 'border-violet-500 bg-violet-600 text-white'
+                : 'border-line bg-surface text-zinc-300 hover:bg-surface-2',
+            )}
+          >
+            {p.label}
+          </button>
+        ))}
       </div>
 
-      <div className="card mt-4 space-y-3 p-4">
-        <p className="text-xs font-bold tracking-wider text-zinc-400 uppercase">Duración rápida</p>
-        <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
-          {PRESETS_SECONDS.map((p) => (
-            <button
-              key={p.sec}
-              type="button"
-              onClick={() => selectDuration(p.sec)}
-              className={cn(
-                'h-9 rounded-xl border font-mono text-xs font-bold transition-colors',
-                durationSec === p.sec
-                  ? 'border-violet-500 bg-violet-600 text-white'
-                  : 'border-line bg-surface-2/60 text-zinc-300 hover:bg-surface-2',
-              )}
-            >
-              {p.label}
-            </button>
-          ))}
-        </div>
-
-        <form onSubmit={applyCustomInput} className="flex flex-wrap items-end gap-2 pt-1">
-          <div className="w-24">
-            <label htmlFor="tm-min" className="label text-[11px]">
-              Minutos
-            </label>
-            <input
-              id="tm-min"
-              type="number"
-              min={0}
-              max={120}
-              inputMode="numeric"
-              className="field h-10 font-mono text-sm"
-              value={customMin}
-              onChange={(e) => setCustomMin(e.target.value)}
-            />
-          </div>
-          <div className="w-24">
-            <label htmlFor="tm-sec" className="label text-[11px]">
-              Segundos
-            </label>
-            <input
-              id="tm-sec"
-              type="number"
-              min={0}
-              max={59}
-              inputMode="numeric"
-              className="field h-10 font-mono text-sm"
-              value={customSec}
-              onChange={(e) => setCustomSec(e.target.value)}
-            />
+      <Dialog
+        open={configOpen}
+        onClose={() => setConfigOpen(false)}
+        title="Personalizar tiempo"
+        description="Elige los minutos y segundos exactos para la cuenta atrás."
+        className="max-w-sm"
+      >
+        <form onSubmit={applyCustomInput} className="space-y-3 pt-2">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label htmlFor="tm-min" className="label text-xs">
+                Minutos
+              </label>
+              <input
+                id="tm-min"
+                type="number"
+                min={0}
+                max={120}
+                inputMode="numeric"
+                className="field font-mono"
+                value={customMin}
+                onChange={(e) => setCustomMin(e.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="tm-sec" className="label text-xs">
+                Segundos
+              </label>
+              <input
+                id="tm-sec"
+                type="number"
+                min={0}
+                max={59}
+                inputMode="numeric"
+                className="field font-mono"
+                value={customSec}
+                onChange={(e) => setCustomSec(e.target.value)}
+              />
+            </div>
           </div>
           <button
             type="submit"
-            className="h-10 flex-1 rounded-xl border border-violet-500/40 bg-violet-500/15 px-4 text-xs font-bold text-violet-200 hover:bg-violet-500/25"
+            className="flex h-11 w-full items-center justify-center rounded-2xl bg-violet-600 text-sm font-bold text-white hover:bg-violet-500"
           >
-            Aplicar tiempo personalizado
+            Aplicar duración
           </button>
         </form>
-      </div>
+      </Dialog>
     </div>
   );
 }

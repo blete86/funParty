@@ -416,7 +416,7 @@ export default function NewMatch() {
                       <X className="size-4" />
                     </button>
                     {colorFor === s.id && (
-                      <div className="absolute top-12 right-2 z-20 w-56 rounded-xl border border-line bg-[#11131d] p-2.5 shadow-xl">
+                      <div className="absolute top-12 right-2 z-20 w-56 rounded-xl border border-line bg-surface p-2.5 shadow-xl">
                         <div className="grid grid-cols-8 gap-1.5">
                           {PLAYER_COLORS.map((c) => {
                             const taken = seats.some((x) => x.id !== s.id && x.color === c.hex);
@@ -652,7 +652,7 @@ export default function NewMatch() {
         </Step>
       )}
 
-      <div className="sticky bottom-[72px] z-30 mt-6 -mx-4 bg-gradient-to-t from-[#090A10] via-[#090A10]/95 to-transparent px-4 pt-4 pb-2">
+      <div className="sticky bottom-[72px] z-30 mt-6 -mx-4 bg-gradient-to-t from-page via-page/95 to-transparent px-4 pt-4 pb-2">
         {problems.length > 0 && <p className="mb-2 text-center text-xs text-amber-400">{problems.join(' · ')}</p>}
         <button
           onClick={start}

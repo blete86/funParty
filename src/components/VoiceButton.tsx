@@ -17,7 +17,8 @@ import {
 } from '../lib/speech';
 import type { Game, Match, MatchPlayer, Player } from '../lib/types';
 import { DICE_FACE_BY_KEY } from '../engine/dice';
-import { fmt, joinNames } from '../lib/utils';
+import { TV_VOICE_TRIGGER_EVENT } from '../lib/tvRemote';
+import { cn, fmt, joinNames } from '../lib/utils';
 import { matchName, parseCommand } from '../lib/voice';
 import {
   DEFAULT_VOICE_CONFIG,
@@ -127,7 +128,7 @@ export function buildPointsToWinMessage(m: Match, specificPlayerText?: string | 
   return `${m.game_name} no tiene límite fijo de puntos: termina cuando decidáis. Ahora va ganando ${leaderNames} con ${fmt(leaders[0]?.total ?? 0)} ${label}.`;
 }
 
-export function VoiceButton() {
+export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [heard, setHeard] = useState('');
@@ -641,12 +642,31 @@ export function VoiceButton() {
     }
   }
 
+  // Activación directa desde el botón de micrófono / búsqueda del mando a distancia de la TV
+  useEffect(() => {
+    const onRemoteMic = () => {
+      if (open && listening) {
+        recRef.current?.stop();
+      } else {
+        openModalAndListen();
+      }
+    };
+    window.addEventListener(TV_VOICE_TRIGGER_EVENT, onRemoteMic);
+    return () => window.removeEventListener(TV_VOICE_TRIGGER_EVENT, onRemoteMic);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, listening, supported]);
+
   return (
     <>
       <button
-        aria-label="Comando de voz"
+        type="button"
+        aria-label="Comando de voz (o pulsa el botón de micro del mando TV)"
+        title="Comando de voz (también con el botón de micrófono / F2 del mando de TV)"
         onClick={openModalAndListen}
-        className="fixed right-4 bottom-[84px] z-50 flex size-16 items-center justify-center rounded-full bg-violet-600 text-white shadow-[0_10px_40px_-8px_rgba(139,92,246,0.8)] transition-transform duration-150 hover:bg-violet-500 active:scale-90"
+        className={cn(
+          'fixed right-4 z-50 flex size-15 items-center justify-center rounded-full bg-violet-600 text-white shadow-[0_10px_36px_-6px_var(--color-violet-500)] ring-2 ring-white/20 transition-all duration-150 hover:bg-violet-500 active:scale-90 sm:size-16',
+          sideRailActive ? 'bottom-5 right-5' : 'bottom-[88px]',
+        )}
       >
         <Mic className="size-6" />
       </button>
@@ -665,7 +685,7 @@ export function VoiceButton() {
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 16 }}
-                className="relative w-full max-w-md rounded-2xl border border-line bg-[#0e0f18] p-5 shadow-2xl"
+                className="relative w-full max-w-md rounded-3xl border border-line-strong bg-surface p-5 text-zinc-100 shadow-2xl"
                 role="dialog"
                 aria-label="Comando de voz"
               >

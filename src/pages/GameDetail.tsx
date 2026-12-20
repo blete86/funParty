@@ -1,5 +1,19 @@
-import { ArrowLeft, Clock, ExternalLink, Eye, EyeOff, ImageIcon, Loader2, Play, RotateCcw, SlidersHorizontal, Sparkles, Star, Users, X } from 'lucide-react';
-import { Dialog } from '../components/ui/Dialog';
+import {
+  ArrowLeft,
+  Clock,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  ImageIcon,
+  Loader2,
+  Play,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  Users,
+  X,
+} from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,18 +22,22 @@ import { toast } from 'sonner';
 import { GameFormDialog } from '../components/GameFormDialog';
 import { GameIcon } from '../components/GameIcon';
 import { ImagesDialog } from '../components/ImagesDialog';
+import { Dialog } from '../components/ui/Dialog';
 import { keys, useGame, useInvalidate } from '../hooks/queries';
 import { useAiAvailability, useAiRunning, useDeviceAiGeneration } from '../hooks/useAi';
-import { api, LOCAL_MODE } from '../lib/api';
+import { api } from '../lib/api';
+import { useDisplayPrefs } from '../lib/displayPrefs';
 import type { Game } from '../lib/types';
-import { alpha, gameRule } from '../lib/utils';
+import { alpha, cn, gameRule } from '../lib/utils';
 
-/** Contenido de normas reutilizado en la ficha y en el panel "Normas" de la partida. */
 export function GameRules({ game }: { game: Game }) {
   return (
     <div className="space-y-6">
       {game.objective && (
-        <div className="rounded-2xl border px-4 py-3" style={{ borderColor: alpha(game.color, 0.35), background: alpha(game.color, 0.08) }}>
+        <div
+          className="rounded-2xl border px-4 py-3"
+          style={{ borderColor: alpha(game.color, 0.38), background: alpha(game.color, 0.09) }}
+        >
           <p className="text-[11px] font-bold tracking-[0.2em] uppercase" style={{ color: game.color }}>
             Objetivo
           </p>
@@ -35,13 +53,13 @@ export function GameRules({ game }: { game: Game }) {
         ([title, steps]) =>
           steps.length > 0 && (
             <section key={title}>
-              <h3 className="mb-3 text-lg font-bold">{title}</h3>
+              <h3 className="mb-3 text-lg font-bold text-zinc-50">{title}</h3>
               <ol className="space-y-3">
                 {steps.map((s, i) => (
                   <li key={i} className="flex gap-3 text-sm leading-relaxed text-zinc-300">
                     <span
                       className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-lg font-mono text-[11px] font-bold"
-                      style={{ background: alpha(game.color, 0.15), color: game.color }}
+                      style={{ background: alpha(game.color, 0.16), color: game.color }}
                     >
                       {i + 1}
                     </span>
@@ -54,7 +72,7 @@ export function GameRules({ game }: { game: Game }) {
       )}
       {game.scoring_notes.length > 0 && (
         <section>
-          <h3 className="mb-3 text-lg font-bold">Puntuación</h3>
+          <h3 className="mb-3 text-lg font-bold text-zinc-50">Puntuación</h3>
           <ul className="space-y-2">
             {game.scoring_notes.map((s, i) => (
               <li key={i} className="flex gap-2 text-sm text-zinc-300">
@@ -64,7 +82,8 @@ export function GameRules({ game }: { game: Game }) {
             ))}
           </ul>
           <p className="mt-4 rounded-xl border border-line bg-surface px-3 py-2.5 text-sm text-zinc-300">
-            <span className="text-[11px] font-bold tracking-wider text-violet-400 uppercase">En Fun Party</span> · {gameRule(game)}
+            <span className="text-[11px] font-bold tracking-wider text-violet-400 uppercase">En Fun Party</span> ·{' '}
+            {gameRule(game)}
           </p>
         </section>
       )}
@@ -73,9 +92,9 @@ export function GameRules({ game }: { game: Game }) {
           href={game.rules_url}
           target="_blank"
           rel="noreferrer"
-          className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface text-sm font-medium hover:bg-surface-2"
+          className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface text-sm font-medium text-zinc-200 hover:bg-surface-2"
         >
-          <ExternalLink className="size-4" /> Reglamento oficial del fabricante
+          <ExternalLink className="size-4" /> Reglamento / ficha externa
         </a>
       )}
     </div>
@@ -85,6 +104,9 @@ export function GameRules({ game }: { game: Game }) {
 export default function GameDetail() {
   const { id = '' } = useParams();
   const { data: game, isLoading, error } = useGame(id);
+  const { layoutMode } = useDisplayPrefs();
+  const isWide = layoutMode !== 'mobile';
+
   const [editing, setEditing] = useState(false);
   const [managing, setManaging] = useState(false);
   const [viewer, setViewer] = useState<string | null>(null);
@@ -114,41 +136,59 @@ export default function GameDetail() {
 
   return (
     <div className="-mx-4 -mt-4">
-      <div className="px-4 pt-4 pb-5" style={{ background: `linear-gradient(180deg, ${alpha(game.color, 0.18)}, transparent)` }}>
-        <Link to="/juegos" aria-label="Volver" className="inline-flex size-9 items-center justify-center rounded-xl bg-black/30 text-zinc-200 hover:bg-black/50">
+      <div
+        className="px-4 pt-4 pb-5"
+        style={{ background: `linear-gradient(180deg, ${alpha(game.color, 0.2)}, transparent)` }}
+      >
+        <Link
+          to="/juegos"
+          aria-label="Volver"
+          className="inline-flex size-10 items-center justify-center rounded-xl border border-line-strong bg-surface/80 text-zinc-200 backdrop-blur hover:bg-surface-2"
+        >
           <ArrowLeft className="size-4" />
         </Link>
-        <div className="mt-3 flex items-center gap-4">
-          <button onClick={() => game.image_url && setViewer(game.image_url)} aria-label={game.name}>
-            <GameIcon game={game} className="h-32 w-26 rounded-2xl text-5xl" />
+
+        <div className="mt-3.5 flex flex-wrap items-center gap-4 sm:flex-nowrap">
+          {/* Portada directa sin mini marco, adaptada a su proporción real y con límites máximos */}
+          <button
+            type="button"
+            onClick={() => game.image_url && setViewer(game.image_url)}
+            aria-label={`Ver portada de ${game.name}`}
+            className="shrink-0 transition-transform active:scale-95"
+          >
+            <GameIcon game={game} adaptive />
           </button>
-          <div className="min-w-0">
+
+          <div className="min-w-0 flex-1">
             <p className="text-xs font-bold tracking-[0.2em] uppercase" style={{ color: game.color }}>
               {game.category}
             </p>
-            <h1 className="mt-0.5 text-3xl font-extrabold tracking-tight">{game.name}</h1>
+            <h1 className="mt-0.5 text-3xl font-extrabold tracking-tight text-zinc-50">{game.name}</h1>
             {game.manufacturer && <p className="text-sm text-zinc-400">{game.manufacturer}</p>}
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1 text-xs text-zinc-300">
-                <Users className="size-3.5" /> {game.min_players}–{game.max_players} jugadores
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface/80 px-2.5 py-1 text-xs font-medium text-zinc-200">
+                <Users className="size-3.5 text-violet-400" /> {game.min_players}–{game.max_players} jugadores
               </span>
               {game.duration_text && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1 text-xs text-zinc-300">
-                  <Clock className="size-3.5" /> ~{game.duration_text}
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface/80 px-2.5 py-1 text-xs font-medium text-zinc-200">
+                  <Clock className="size-3.5 text-violet-400" /> ~{game.duration_text}
                 </span>
               )}
             </div>
           </div>
         </div>
+
         {game.ai_status === 'pending' && (
-          <p className="mt-4 flex items-center gap-2 text-sm text-violet-300">
+          <p className="mt-4 flex items-center gap-2 text-sm text-violet-400">
             <Loader2 className="size-4 animate-spin" /> La IA está preparando las normas y la puntuación…
           </p>
         )}
-        {game.ai_status === 'error' && <p className="mt-4 text-sm text-rose-300">La IA no pudo preparar la ficha: {game.ai_error}</p>}
-        {/* Con la clave del dispositivo la generación corre en el navegador: si se cerró la app o falló, se puede reintentar. */}
+        {game.ai_status === 'error' && (
+          <p className="mt-4 text-sm text-rose-400">La IA no pudo preparar la ficha: {game.ai_error}</p>
+        )}
         {(game.ai_status === 'error' || game.ai_status === 'pending') && !ai.server && ai.device && !generating && (
           <button
+            type="button"
             disabled={retrying}
             onClick={async () => {
               setRetrying(true);
@@ -158,24 +198,30 @@ export default function GameDetail() {
                 setRetrying(false);
               }
             }}
-            className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-violet-500/40 px-2.5 py-1 text-xs text-violet-200 disabled:opacity-50"
+            className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 text-xs font-semibold text-violet-300 disabled:opacity-50"
           >
-            <RotateCcw className="size-3.5" /> {game.ai_status === 'pending' ? '¿Se ha quedado parado? Reintentar' : 'Reintentar con IA'}
+            <RotateCcw className="size-3.5" />{' '}
+            {game.ai_status === 'pending' ? '¿Se ha quedado parado? Reintentar' : 'Reintentar con IA'}
           </button>
         )}
         {game.description && <p className="mt-4 text-[15px] leading-relaxed text-zinc-300">{game.description}</p>}
       </div>
 
       <div className="space-y-6 px-4">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link
             to={`/nueva?juego=${encodeURIComponent(game.id)}`}
-            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl text-base font-bold text-white"
+            className="flex h-12 min-w-[160px] flex-1 items-center justify-center gap-2 rounded-2xl text-base font-bold text-white shadow-md transition-transform active:scale-[0.99]"
             style={{ background: game.color }}
           >
             <Play className="size-4 fill-current" /> Jugar
           </Link>
-          <button aria-label="Editar parámetros" onClick={() => setEditing(true)} className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface hover:bg-surface-2">
+          <button
+            type="button"
+            aria-label="Editar parámetros"
+            onClick={() => setEditing(true)}
+            className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
+          >
             <SlidersHorizontal className="size-4" />
           </button>
           <button
@@ -183,51 +229,67 @@ export default function GameDetail() {
             aria-label="Juegos similares"
             title="Juegos similares o alternativas"
             onClick={() => setSimilarOpen(true)}
-            className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-violet-300 hover:bg-surface-2"
+            className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-violet-400 hover:bg-surface-2"
           >
             <Sparkles className="size-4" />
           </button>
           <button
+            type="button"
             aria-label={game.hidden ? 'Mostrar juego' : 'Ocultar juego'}
             onClick={toggleHidden}
-            className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface hover:bg-surface-2"
+            className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
           >
             {game.hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
           </button>
         </div>
 
         <section>
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-base font-bold">Imágenes</h2>
-            <button onClick={() => setManaging(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong px-2 py-1 text-xs text-zinc-300 hover:bg-surface-2">
+          <div className="mb-2.5 flex items-center justify-between">
+            <h2 className="text-base font-bold text-zinc-50">Imágenes</h2>
+            <button
+              type="button"
+              onClick={() => setManaging(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-surface-2"
+            >
               <ImageIcon className="size-3.5" /> Gestionar
             </button>
           </div>
           {game.images.length ? (
-            <div className="no-scrollbar -mx-4 flex snap-x gap-2.5 overflow-x-auto px-4">
+            <div className="no-scrollbar -mx-4 flex snap-x items-center gap-3 overflow-x-auto px-4 pb-1">
               {game.images.map((src, i) => (
                 <button
-                  key={i}
-                  aria-label={`${game.name} ${i + 1}`}
+                  key={`${i}-${src.slice(0, 60)}`}
+                  type="button"
+                  aria-label={`${game.name} imagen ${i + 1}`}
                   onClick={() => setViewer(src)}
-                  className="relative flex h-36 w-48 shrink-0 snap-start items-center justify-center overflow-hidden rounded-2xl text-4xl"
-                  style={{ background: alpha(game.color, 0.15) }}
+                  className="shrink-0 snap-start transition-transform active:scale-95"
                 >
-                  <span aria-hidden>{game.emoji}</span>
+                  {/* Imagen directa sin mini marco, redondeada y con borde acorde al estilo de la app */}
                   <img
                     src={src}
                     alt={`${game.name} ${i + 1}`}
                     referrerPolicy="no-referrer"
                     loading="lazy"
-                    onError={(e) => (e.currentTarget.style.display = 'none')}
-                    className="absolute inset-0 h-full w-full bg-black/35 object-contain p-1"
+                    onError={(e) => {
+                      const btn = e.currentTarget.closest('button');
+                      if (btn) btn.style.display = 'none';
+                    }}
+                    style={{ borderColor: alpha(game.color, 0.45) }}
+                    className={cn(
+                      'block w-auto rounded-2xl border-2 shadow-[0_8px_22px_-8px_rgba(0,0,0,0.45)]',
+                      isWide ? 'h-48 max-w-[340px]' : 'h-40 max-w-[270px]',
+                    )}
                   />
                 </button>
               ))}
             </div>
           ) : (
-            <button onClick={() => setManaging(true)} className="w-full rounded-2xl border border-dashed border-line-strong py-6 text-sm text-zinc-500">
-              {LOCAL_MODE ? 'Sin imágenes todavía. Añade una foto o un enlace de imagen.' : 'Sin imágenes todavía. Añade una foto o impórtalas de BoardGameGeek.'}
+            <button
+              type="button"
+              onClick={() => setManaging(true)}
+              className="w-full rounded-2xl border border-dashed border-line-strong py-6 text-sm text-zinc-500 hover:bg-surface"
+            >
+              Sin imágenes todavía. Toca aquí para subir fotos o buscarlas en BoardGameGeek.
             </button>
           )}
         </section>
@@ -251,13 +313,16 @@ export default function GameDetail() {
             ))
           ) : (
             <p className="text-sm text-zinc-400">
-              Prueba con juegos de la misma categoría ({game.category || 'cartas/mesa'}) o pulsa «Completar con IA» al editar.
+              Prueba con juegos de la misma categoría ({game.category || 'cartas/mesa'}) o pulsa «Completar con IA» al
+              editar.
             </p>
           )}
         </div>
       </Dialog>
+
       <GameFormDialog open={editing} onClose={() => setEditing(false)} game={game} />
       <ImagesDialog open={managing} onClose={() => setManaging(false)} game={game} />
+
       {createPortal(
         <AnimatePresence>
           {viewer && (
@@ -268,10 +333,15 @@ export default function GameDetail() {
               exit={{ opacity: 0 }}
               onClick={() => setViewer(null)}
             >
-              <button aria-label="Cerrar" className="absolute top-4 right-4 rounded-full bg-white/10 p-2 text-white">
+              <button aria-label="Cerrar" className="absolute top-4 right-4 rounded-full bg-white/15 p-2.5 text-white">
                 <X className="size-5" />
               </button>
-              <img src={viewer} alt="" referrerPolicy="no-referrer" className="max-h-full max-w-full rounded-xl object-contain" />
+              <img
+                src={viewer}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="max-h-[90dvh] max-w-[92vw] rounded-2xl border-2 border-white/20 object-contain shadow-2xl"
+              />
             </motion.div>
           )}
         </AnimatePresence>,

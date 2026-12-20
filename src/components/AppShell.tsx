@@ -1,7 +1,9 @@
-import { BarChart3, Home, Library, Monitor, PlusCircle, RotateCw, Settings, Smartphone, Tablet, Timer } from 'lucide-react';
+import { BarChart3, Home, Library, Monitor, Moon, PlusCircle, RotateCw, Settings, Smartphone, Sun, Tablet, Timer } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { applyLayoutModeOrientation, useDisplayPrefs, type LayoutMode } from '../lib/displayPrefs';
+import { saveAppearance, useAppearance } from '../lib/themes';
+import { useTvRemoteNavigation } from '../lib/tvRemote';
 import { cn } from '../lib/utils';
 import { BrandLogo } from './BrandLogo';
 import { VoiceButton } from './VoiceButton';
@@ -27,6 +29,26 @@ const MODE_LABEL: Record<LayoutMode, string> = {
   tv: 'TV',
 };
 
+export function QuickSchemeButton({ compact = true }: { compact?: boolean }) {
+  const { colorScheme } = useAppearance();
+  const isLight = colorScheme === 'light';
+  return (
+    <button
+      type="button"
+      onClick={() => saveAppearance({ colorScheme: isLight ? 'dark' : 'light' })}
+      aria-label={isLight ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'}
+      title={isLight ? 'Modo Claro activo · Toca para Modo Oscuro' : 'Modo Oscuro activo · Toca para Modo Claro'}
+      className={cn(
+        'inline-flex items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface/90 text-zinc-200 transition-colors hover:bg-surface-2',
+        compact ? 'size-9' : 'h-9 px-2.5 text-xs font-semibold',
+      )}
+    >
+      {isLight ? <Sun className="size-4 text-amber-500" /> : <Moon className="size-4 text-violet-400" />}
+      {!compact && <span>{isLight ? 'Claro' : 'Oscuro'}</span>}
+    </button>
+  );
+}
+
 export function LayoutModeButton({ compact = false }: { compact?: boolean }) {
   const { layoutMode } = useDisplayPrefs();
   const Icon = layoutMode === 'tv' ? Monitor : layoutMode === 'tablet' ? Tablet : Smartphone;
@@ -35,11 +57,11 @@ export function LayoutModeButton({ compact = false }: { compact?: boolean }) {
     <button
       type="button"
       onClick={() => void applyLayoutModeOrientation(NEXT_MODE[layoutMode])}
-      title={`Vista actual: ${MODE_LABEL[layoutMode]}. Toca para cambiar a ${MODE_LABEL[NEXT_MODE[layoutMode]]} (horizontal)`}
+      title={`Vista actual: ${MODE_LABEL[layoutMode]}. Toca para cambiar a ${MODE_LABEL[NEXT_MODE[layoutMode]]}`}
       className={cn(
         'inline-flex items-center justify-center gap-1.5 rounded-xl border transition-colors',
         compact ? 'size-9' : 'h-9 px-2.5 text-xs font-semibold',
-        'border-cyan-500/50 bg-cyan-500/15 text-cyan-100 shadow-[0_0_20px_-6px_rgba(34,211,238,0.55)] hover:bg-cyan-500/25',
+        'border-violet-500/50 bg-violet-500/15 text-violet-300 shadow-[0_0_18px_-6px_var(--color-violet-500)] hover:bg-violet-500/25',
       )}
     >
       <Icon className="size-4 shrink-0" />
@@ -49,16 +71,19 @@ export function LayoutModeButton({ compact = false }: { compact?: boolean }) {
 }
 
 export function AppShell() {
+  useTvRemoteNavigation();
   const { layoutMode } = useDisplayPrefs();
-  const isWide = layoutMode === 'tablet' || layoutMode === 'tv';
+  const { designSystem } = useAppearance();
+  const isNova = designSystem === 'nova';
+  const forcedWide = layoutMode === 'tablet' || layoutMode === 'tv';
   const isTv = layoutMode === 'tv';
 
-  const [isPortraitViewport, setIsPortraitViewport] = useState(false);
+  const [viewport, setViewport] = useState({ w: 390, h: 844 });
 
   useEffect(() => {
     const check = () => {
       if (typeof window === 'undefined') return;
-      setIsPortraitViewport(window.innerHeight > window.innerWidth && window.innerWidth < 900);
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
     };
     check();
     window.addEventListener('resize', check);
@@ -69,40 +94,51 @@ export function AppShell() {
     };
   }, []);
 
-  return (
-    <div className={cn('min-h-dvh bg-page text-zinc-100', isTv && 'text-[106%]')}>
-      <div className="pointer-events-none fixed inset-0" style={{ background: "radial-gradient(ellipse at top left, var(--theme-glow-1), transparent 55%), radial-gradient(ellipse at bottom right, var(--theme-glow-2), transparent 50%)" }} />
+  const isPortraitSmall = viewport.h > viewport.w && viewport.w < 820;
+  // En Nova también aprovechamos automáticamente el modo barra lateral si el móvil o tablet está girado en horizontal (evitando solapamientos en pantallas bajas apaisadas)
+  const autoLandscapeRail = isNova && viewport.w >= 720 && viewport.w > viewport.h;
+  const useSideRail = forcedWide || autoLandscapeRail;
 
-      {isWide && isPortraitViewport && (
+  return (
+    <div className={cn('min-h-dvh bg-page text-zinc-100', isTv && 'text-[108%]')}>
+      <div
+        className="pointer-events-none fixed inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse at top left, var(--theme-glow-1), transparent 55%), radial-gradient(ellipse at bottom right, var(--theme-glow-2), transparent 50%)',
+        }}
+      />
+
+      {forcedWide && isPortraitSmall && (
         <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-page/95 p-6 text-center backdrop-blur-md">
-          <RotateCw className="size-14 animate-spin text-cyan-400" style={{ animationDuration: '4s' }} />
-          <h2 className="mt-4 text-2xl font-extrabold">Gira la pantalla en horizontal</h2>
+          <RotateCw className="size-14 animate-spin text-violet-400" style={{ animationDuration: '4s' }} />
+          <h2 className="mt-4 text-2xl font-extrabold text-zinc-50">Gira la pantalla en horizontal</h2>
           <p className="mt-2 max-w-xs text-sm text-zinc-400">
-            El modo <b>{MODE_LABEL[layoutMode]}</b> está diseñado para verse en formato apaisado (horizontal).
+            El modo <b>{MODE_LABEL[layoutMode]}</b> está optimizado para formato apaisado (horizontal).
           </p>
           <button
             type="button"
             onClick={() => void applyLayoutModeOrientation('mobile')}
             className="mt-6 rounded-2xl border border-line-strong bg-surface-2 px-5 py-3 text-sm font-bold text-zinc-100 hover:bg-surface-3"
           >
-            Volver a modo Móvil vertical
+            Usar en modo Móvil vertical
           </button>
         </div>
       )}
 
-      {isWide ? (
+      {useSideRail ? (
         <div className="relative z-10 flex min-h-dvh">
           <aside
             className={cn(
-              'sticky top-0 flex h-dvh shrink-0 flex-col items-center justify-between border-r border-line bg-[var(--color-nav)]/90 py-4 backdrop-blur-xl',
-              isTv ? 'w-26 px-2.5' : 'w-20 px-2',
+              'sticky top-0 flex h-dvh shrink-0 flex-col items-center justify-between border-r border-line bg-[var(--color-nav)]/92 py-3.5 backdrop-blur-xl',
+              isTv ? 'w-28 px-3' : 'w-22 px-2',
             )}
           >
-            <NavLink to="/" aria-label="Fun Party Inicio" className="mt-1">
+            <NavLink to="/" aria-label="Fun Party Inicio" className="mt-0.5 shrink-0">
               <BrandLogo size={isTv ? 'lg' : 'md'} />
             </NavLink>
 
-            <nav className="flex w-full flex-col gap-1.5">
+            <nav className="no-scrollbar my-2 flex w-full flex-1 flex-col justify-center gap-1 overflow-y-auto">
               {NAV.map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
@@ -110,9 +146,11 @@ export function AppShell() {
                   end={end}
                   className={({ isActive }) =>
                     cn(
-                      'flex flex-col items-center justify-center gap-1 rounded-2xl py-2.5 text-[11px] font-semibold transition-colors',
-                      isTv && 'py-3 text-xs',
-                      isActive ? 'bg-violet-500/20 text-violet-200' : 'text-zinc-500 hover:bg-white/5 hover:text-zinc-200',
+                      'flex flex-col items-center justify-center gap-1 rounded-2xl py-2 text-[11px] font-bold transition-all',
+                      isTv && 'py-2.5 text-xs',
+                      isActive
+                        ? 'bg-violet-600 text-white shadow-md'
+                        : 'text-zinc-400 hover:bg-surface-2 hover:text-zinc-100',
                     )
                   }
                 >
@@ -122,13 +160,16 @@ export function AppShell() {
               ))}
             </nav>
 
-            <LayoutModeButton />
+            <div className="flex shrink-0 flex-col items-center gap-1.5">
+              <QuickSchemeButton compact />
+              <LayoutModeButton />
+            </div>
           </aside>
 
           <main
             className={cn(
-              'mx-auto w-full flex-1 px-6 pt-5 pb-28',
-              isTv ? 'max-w-[1600px] px-10 pt-7' : 'max-w-6xl',
+              'mx-auto w-full min-w-0 flex-1 px-5 pt-5 pb-28 sm:px-7',
+              isTv ? 'max-w-[1640px] px-10 pt-7' : 'max-w-6xl',
             )}
           >
             <Outlet />
@@ -136,11 +177,24 @@ export function AppShell() {
         </div>
       ) : (
         <>
-          <main className="relative z-10 mx-auto w-full max-w-2xl px-4 pt-4 pb-36">
+          <main className="relative z-10 mx-auto w-full max-w-2xl px-4 pt-4 pb-40">
             <Outlet />
           </main>
-          <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-[var(--color-nav)]/85 backdrop-blur-xl">
-            <div className="mx-auto flex max-w-2xl">
+          <nav
+            className={cn(
+              'safe-bottom fixed inset-x-0 bottom-0 z-40 backdrop-blur-xl',
+              isNova
+                ? 'px-3 pb-2'
+                : 'border-t border-line bg-[var(--color-nav)]/88',
+            )}
+          >
+            <div
+              className={cn(
+                'mx-auto flex max-w-2xl',
+                isNova &&
+                  'rounded-[22px] border border-line-strong/80 bg-[var(--color-nav)]/92 p-1 shadow-[0_12px_34px_-8px_rgba(0,0,0,0.45)]',
+              )}
+            >
               {NAV.map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
@@ -148,8 +202,13 @@ export function AppShell() {
                   end={end}
                   className={({ isActive }) =>
                     cn(
-                      'flex h-[60px] flex-1 flex-col items-center justify-center gap-1 text-[10.5px] font-semibold transition-colors',
-                      isActive ? 'text-violet-300' : 'text-zinc-500 hover:text-zinc-300',
+                      'flex flex-1 flex-col items-center justify-center gap-0.5 font-bold transition-all',
+                      isNova ? 'h-[56px] rounded-2xl text-[10.5px]' : 'h-[60px] text-[10.5px]',
+                      isActive
+                        ? isNova
+                          ? 'bg-violet-600 text-white shadow-sm'
+                          : 'text-violet-300'
+                        : 'text-zinc-400 hover:text-zinc-100',
                     )
                   }
                 >
@@ -157,8 +216,8 @@ export function AppShell() {
                     <>
                       <span
                         className={cn(
-                          'flex h-7 w-10 items-center justify-center rounded-[14px]',
-                          isActive && 'bg-violet-500/15',
+                          'flex h-6 w-9 items-center justify-center rounded-xl',
+                          !isNova && isActive && 'bg-violet-500/15',
                         )}
                       >
                         <Icon className="size-[18px]" />
@@ -173,7 +232,7 @@ export function AppShell() {
         </>
       )}
 
-      <VoiceButton />
+      <VoiceButton sideRailActive={useSideRail} />
     </div>
   );
 }
@@ -190,13 +249,13 @@ export function PageHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <header className="mb-5 flex items-start justify-between gap-3">
-      <div>
+    <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 flex-1">
         <p className="eyebrow">{eyebrow}</p>
         <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-zinc-50">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-zinc-400">{subtitle}</p>}
       </div>
-      {action}
+      {action && <div className="shrink-0">{action}</div>}
     </header>
   );
 }

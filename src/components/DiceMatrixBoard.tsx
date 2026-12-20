@@ -172,7 +172,7 @@ export function DiceMatrixBoard({
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-b border-line bg-surface-2/40">
-              <th className="sticky left-0 z-10 w-16 border-r border-line bg-[#11131d] px-2 py-2.5 text-center text-[10px] font-bold tracking-wider text-zinc-500 uppercase">
+              <th className="sticky left-0 z-10 w-16 border-r border-line bg-surface px-2 py-2.5 text-center text-[10px] font-bold tracking-wider text-zinc-500 uppercase">
                 Dado
               </th>
               {match.players.map((p) => {
@@ -204,7 +204,7 @@ export function DiceMatrixBoard({
             {DICE_FACES.map((face) => (
               <tr key={face.key} className="border-b border-line/70">
                 <td
-                  className="sticky left-0 z-10 border-r border-line bg-[#11131d] px-2 py-2 text-center"
+                  className="sticky left-0 z-10 border-r border-line bg-surface px-2 py-2 text-center"
                   title={face.name}
                 >
                   <PokerDieFaceIcon face={face.key} />
@@ -247,7 +247,7 @@ export function DiceMatrixBoard({
             ))}
 
             <tr className="bg-surface-2/60">
-              <td className="sticky left-0 z-10 border-t-2 border-r border-line-strong bg-[#131624] px-2 py-3 text-center text-xs font-extrabold tracking-wider text-zinc-200 uppercase">
+              <td className="sticky left-0 z-10 border-t-2 border-r border-line-strong bg-surface-2 px-2 py-3 text-center text-xs font-extrabold tracking-wider text-zinc-200 uppercase">
                 Total
               </td>
               {match.players.map((p) => (

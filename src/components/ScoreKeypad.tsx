@@ -140,7 +140,7 @@ export function ScoreKeypad({
         avatar={target.avatar}
         color={target.color}
         size="lg"
-        className="ring-2 ring-offset-2 ring-offset-[#13131f]"
+        className="ring-2 ring-offset-2 ring-offset-surface"
       />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[10px] font-bold tracking-[0.14em] text-zinc-500 uppercase">{subtitleLabel}</p>
