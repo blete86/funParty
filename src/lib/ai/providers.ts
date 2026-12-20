@@ -184,7 +184,12 @@ async function callSingleModel(cfg: AiConfig, req: AiRequest, fetchImpl: Fetch):
   return text;
 }
 
-export async function callAi(cfg: AiConfig, req: AiRequest, fetchImpl: Fetch = fetch): Promise<string> {
+export async function callAi(
+  cfg: AiConfig,
+  req: AiRequest,
+  fetchImpl: Fetch = fetch,
+  opts: { skipDiscovery?: boolean } = {},
+): Promise<string> {
   const candidates: string[] = [];
   const push = (m: string) => {
     const clean = m.trim();
@@ -192,11 +197,13 @@ export async function callAi(cfg: AiConfig, req: AiRequest, fetchImpl: Fetch = f
   };
   push(sanitizeModelForProvider(cfg.provider, cfg.model));
 
-  try {
-    const live = await discoverProviderModels(cfg.provider, cfg.apiKey, cfg.workerUrl, fetchImpl);
-    for (const m of live.slice(0, 5)) push(m);
-  } catch {
-    // ignore discovery error and try fallbacks
+  if (!opts.skipDiscovery) {
+    try {
+      const live = await discoverProviderModels(cfg.provider, cfg.apiKey, cfg.workerUrl, fetchImpl);
+      for (const m of live.slice(0, 5)) push(m);
+    } catch {
+      // ignore discovery error and try fallbacks
+    }
   }
   for (const m of AI_PROVIDERS[cfg.provider].fallbackModels) push(m);
 

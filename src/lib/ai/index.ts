@@ -46,8 +46,8 @@ export {
 export type { AiConfig, AiProvider, MultiAiStore, PreferredAiOption };
 
 /** Petición mínima para verificar que la clave y el modelo funcionan. */
-export async function testAiKey(cfg: AiConfig, fetchImpl?: typeof fetch): Promise<void> {
-  await callAi(cfg, { prompt: 'Responde únicamente con la palabra OK.', maxTokens: 20, timeoutMs: 30_000 }, fetchImpl);
+export async function testAiKey(cfg: AiConfig, fetchImpl?: typeof fetch, opts?: { skipDiscovery?: boolean }): Promise<void> {
+  await callAi(cfg, { prompt: 'Responde únicamente con la palabra OK.', maxTokens: 20, timeoutMs: 30_000 }, fetchImpl, opts);
 }
 
 export type AiSheet = Partial<
@@ -85,8 +85,9 @@ export async function generateGameSheet(
   name: string,
   context?: string,
   fetchImpl?: typeof fetch,
+  opts?: { skipDiscovery?: boolean },
 ): Promise<AiSheet> {
-  const text = await callAi(cfg, { prompt: AI_PROMPT(name, context), json: true, maxTokens: 4000 }, fetchImpl);
+  const text = await callAi(cfg, { prompt: AI_PROMPT(name, context), json: true, maxTokens: 4000 }, fetchImpl, opts);
   try {
     return parseJsonObject(text) as AiSheet;
   } catch (e) {
