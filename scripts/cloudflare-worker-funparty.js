@@ -1,5 +1,5 @@
 /**
- * Fun Party — Cloudflare Worker Dedicado v1:
+ * Fun Party — Cloudflare Worker Dedicado v1.1:
  *   1. Bóveda Cifrada Zero-Knowledge PC ↔ Móvil en Cloudflare KV (PBKDF2 + AES-256-GCM):
  *      - Binding KV requerido en Settings → Bindings: FUNPARTY_KV
  *      - Variable Secreta requerida en Settings → Variables and Secrets: SYNC_SECRET
@@ -22,22 +22,23 @@ function buildCorsHeaders(request, env) {
     request.headers.get("Access-Control-Request-Headers") ||
     "Authorization, Content-Type, Accept, X-Sync-Token, X-Requested-With";
 
-  return {
-    "Access-Control-Allow-Origin": allowOrigin,
-    "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": reqHeaders,
-    "Access-Control-Max-Age": "86400",
-    ...(allowOrigin !== "*" ? { Vary: "Origin" } : {}),
-  };
+  const headers = new Headers();
+  headers.set("Access-Control-Allow-Origin", allowOrigin);
+  headers.set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS");
+  headers.set("Access-Control-Allow-Headers", reqHeaders);
+  headers.set("Access-Control-Max-Age", "86400");
+  if (allowOrigin !== "*") {
+    headers.set("Vary", "Origin");
+  }
+  return headers;
 }
 
-function jsonResponse(obj, status = 200, corsHeaders = {}) {
+function jsonResponse(obj, status = 200, corsHeaders = undefined) {
+  const headers = new Headers(corsHeaders);
+  headers.set("Content-Type", "application/json; charset=utf-8");
   return new Response(JSON.stringify(obj), {
     status,
-    headers: {
-      ...corsHeaders,
-      "Content-Type": "application/json; charset=utf-8",
-    },
+    headers,
   });
 }
 
@@ -209,7 +210,7 @@ export default {
       return jsonResponse(
         {
           ok: true,
-          service: "fun-party-worker-vault-v1",
+          service: "fun-party-worker-vault-v1.1",
           kvBound: Boolean(kv),
           secretConfigured: Boolean(env && env.SYNC_SECRET && String(env.SYNC_SECRET).trim().length >= 6),
           timestamp: new Date().toISOString(),
@@ -233,7 +234,7 @@ export default {
       return jsonResponse(
         {
           ok: true,
-          service: "fun-party-worker-vault-v1",
+          service: "fun-party-worker-vault-v1.1",
           kvBound: Boolean(kv),
           secretConfigured: Boolean(env && env.SYNC_SECRET && String(env.SYNC_SECRET).trim().length >= 6),
           usage: "?ping=1 | ?vault=1 | ?url=https://integrate.api.nvidia.com/v1/...",
@@ -258,17 +259,17 @@ export default {
       );
     }
 
-    const upstreamHeaders = {};
+    const upstreamHeaders = new Headers();
     const authHeader = request.headers.get("Authorization");
     const bearerParam = reqUrl.searchParams.get("_bearer");
-    if (bearerParam) upstreamHeaders["Authorization"] = "Bearer " + bearerParam;
-    else if (authHeader) upstreamHeaders["Authorization"] = authHeader;
+    if (bearerParam) upstreamHeaders.set("Authorization", "Bearer " + bearerParam);
+    else if (authHeader) upstreamHeaders.set("Authorization", authHeader);
 
     const accept = request.headers.get("Accept");
-    if (accept) upstreamHeaders["Accept"] = accept;
+    if (accept) upstreamHeaders.set("Accept", accept);
 
     const contentType = request.headers.get("Content-Type");
-    if (contentType) upstreamHeaders["Content-Type"] = contentType;
+    if (contentType) upstreamHeaders.set("Content-Type", contentType);
 
     const forwardMethod = request.method === "POST" ? "POST" : "GET";
 
@@ -281,9 +282,9 @@ export default {
       });
 
       const headers = new Headers(upstream.headers);
-      for (const [k, v] of Object.entries(corsHeaders)) {
-        headers.set(k, v);
-      }
+      corsHeaders.forEach((value, key) => {
+        headers.set(key, value);
+      });
       headers.set("Access-Control-Expose-Headers", "*");
       headers.delete("Set-Cookie");
 
