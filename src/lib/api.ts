@@ -1,3 +1,4 @@
+import type { DiceFaceKey } from '../engine/dice';
 import type { Game, Match, NewMatchInput, Player, Stats } from './types';
 
 export class ApiError extends Error {
@@ -34,6 +35,8 @@ export interface Api {
     create: (body: NewMatchInput) => Promise<Match>;
     remove: (id: string) => Promise<{ ok: true }>;
     score: (id: string, player_id: string, value: number) => Promise<Match>;
+    setDiceCell: (id: string, player_id: string, face: DiceFaceKey, count: number | null) => Promise<Match>;
+    setStarter: (id: string, starter_player_id: string | null) => Promise<Match>;
     skip: (id: string, target_player_id?: string) => Promise<Match>;
     undo: (id: string) => Promise<Match>;
     addRound: (id: string, entries: { player_id: string; value: number | null }[]) => Promise<Match>;
@@ -86,6 +89,8 @@ export let api: Api = {
     create: async () => uninitialized(),
     remove: async () => uninitialized(),
     score: async () => uninitialized(),
+    setDiceCell: async () => uninitialized(),
+    setStarter: async () => uninitialized(),
     skip: async () => uninitialized(),
     undo: async () => uninitialized(),
     addRound: async () => uninitialized(),

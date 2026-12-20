@@ -1,7 +1,7 @@
 import type { GameDoc } from '../engine/types';
 import { int, str, strList } from './validate';
 
-const MODES = ['points', 'countdown'] as const;
+const MODES = ['points', 'countdown', 'dice_matrix'] as const;
 const WINS = ['high', 'low'] as const;
 const ENDS = ['target', 'rounds', 'manual', 'zero'] as const;
 const ENTRIES = ['round', 'free'] as const;
@@ -51,7 +51,12 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   if (has('ai_status')) g.ai_status = (['pending', 'ready', 'error'] as const).find((s) => s === body.ai_status) ?? null;
   if (has('ai_error')) g.ai_error = str(body.ai_error, 500) || null;
   if (g.mode === 'countdown') g.end_type = 'zero';
-  else if (g.end_type === 'zero') g.end_type = 'target';
+  else if (g.mode === 'dice_matrix') {
+    g.end_type = 'rounds';
+    g.rounds_count = 6;
+    g.win_condition = 'high';
+    g.default_entry = null;
+  } else if (g.end_type === 'zero') g.end_type = 'target';
   return g;
 }
 

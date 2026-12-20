@@ -60,6 +60,8 @@ export async function createLocalApi(): Promise<Api & { backup: Backup; repo: Lo
       create: (body: NewMatchInput) => run<Match>(() => svc.matches.create(body as unknown as Record<string, unknown>)),
       remove: (id) => run(() => svc.matches.remove(id)),
       score: (id, pid, value) => run<Match>(() => svc.matches.score(id, pid, value)),
+      setDiceCell: (id, pid, face, count) => run<Match>(() => svc.matches.setDiceCell(id, pid, face, count)),
+      setStarter: (id, starterPid) => run<Match>(() => svc.matches.setStarter(id, starterPid)),
       skip: (id, targetPid) => run<Match>(() => svc.matches.skip(id, targetPid)),
       undo: (id) => run<Match>(() => svc.matches.undo(id)),
       addRound: (id, entries) => run<Match>(() => svc.matches.addRound(id, entries)),

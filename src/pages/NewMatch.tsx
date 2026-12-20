@@ -1,4 +1,6 @@
-import { ArrowDown, ArrowUp, Check, Play, Star, UserPlus, X } from 'lucide-react';
+import { ArrowDown, ArrowLeftRight, ArrowUp, Check, Play, Star, UserPlus, X } from 'lucide-react';
+import { useDisplayPrefs } from '../lib/displayPrefs';
+import { haptic } from '../lib/sound';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -80,6 +82,9 @@ export default function NewMatch() {
   const [autoTeams, setAutoTeams] = useState<string[][]>([]);
   const [manualTeam, setManualTeam] = useState<Record<string, number>>({});
   const [swapPick, setSwapPick] = useState<string | null>(null);
+  const [seatSwapId, setSeatSwapId] = useState<string | null>(null);
+  const { layoutMode } = useDisplayPrefs();
+  const isWide = layoutMode !== 'mobile';
   const [starting, setStarting] = useState(false);
   const prefilled = useRef(false);
 
@@ -137,11 +142,41 @@ export default function NewMatch() {
   }
 
   function addFavorites() {
+    haptic(14);
     const favs = players.filter((p) => p.favorite);
     if (!favs.length) return toast.message('Aún no tienes jugadores habituales. Márcalos con ★ en Ajustes › Jugadores.');
     const limit = game?.max_players ?? favs.length;
     setSeats([]);
+    setSeatSwapId(null);
     favs.slice(0, limit).forEach((p) => addPlayer(p));
+    toast.message('Habituales cargados · Ajusta abajo cómo estáis sentados en la mesa');
+  }
+
+  function swapSeatsByClick(clickedId: string) {
+    haptic(10);
+    if (!seatSwapId) {
+      setSeatSwapId(clickedId);
+      return;
+    }
+    if (seatSwapId === clickedId) {
+      setSeatSwapId(null);
+      return;
+    }
+    setSeats((prev) => {
+      const a = prev.findIndex((x) => x.id === seatSwapId);
+      const b = prev.findIndex((x) => x.id === clickedId);
+      if (a < 0 || b < 0) return prev;
+      const copy = [...prev];
+      [copy[a], copy[b]] = [copy[b], copy[a]];
+      return copy;
+    });
+    setSeatSwapId(null);
+  }
+
+  function reverseTableOrder() {
+    haptic(12);
+    setSeats((prev) => [...prev].reverse());
+    setSeatSwapId(null);
   }
 
   async function addByName() {
@@ -220,8 +255,10 @@ export default function NewMatch() {
       if (count < 4 || count % 2) problems.push('Por parejas: elige un número par de jugadores (mínimo 4)');
       else if (teamMode === 'manual' && teams.some((t) => t.length !== 2)) problems.push('Cada equipo debe tener exactamente 2 jugadores');
     }
-    if (cfg && cfg.end_type === 'target' && !(Number(cfg.target_score) > 0)) problems.push('Indica la puntuación objetivo');
-    if (cfg && cfg.end_type === 'rounds' && !(Number(cfg.rounds_count) > 0)) problems.push('Indica el número de rondas');
+    if (game.mode !== 'dice_matrix') {
+      if (cfg && cfg.end_type === 'target' && !(Number(cfg.target_score) > 0)) problems.push('Indica la puntuación objetivo');
+      if (cfg && cfg.end_type === 'rounds' && !(Number(cfg.rounds_count) > 0)) problems.push('Indica el número de rondas');
+    }
   }
 
   const official = game && cfg ? JSON.stringify(cfg) === JSON.stringify(defaultsFor(game, Math.max(count, game.min_players))) : false;
@@ -289,16 +326,51 @@ export default function NewMatch() {
 
         {seats.length > 0 && (
           <div className="mt-4">
-            <p className="mb-2 text-[11px] font-bold tracking-wider text-zinc-500 uppercase">Orden de juego · {seats.length} jugadores</p>
-            <ol className="space-y-2">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-bold tracking-wider text-zinc-400 uppercase">
+                  Orden en la mesa · {seats.length} jugadores
+                </p>
+                <p className="text-[11px] text-zinc-500">
+                  {seatSwapId
+                    ? 'Ahora toca el asiento con el que quieres intercambiarlo'
+                    : 'Usa ↑/↓ o toca dos nombres para intercambiar su asiento antes de empezar'}
+                </p>
+              </div>
+              {seats.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={reverseTableOrder}
+                  className="inline-flex h-8 items-center gap-1 rounded-xl border border-line bg-surface px-2.5 text-xs text-zinc-300 hover:bg-surface-2"
+                  title="Invertir el sentido de la mesa (horario / antihorario)"
+                >
+                  <ArrowLeftRight className="size-3.5" /> Invertir sentido
+                </button>
+              )}
+            </div>
+            <ol className={cn('grid gap-2', isWide && seats.length >= 4 ? 'grid-cols-2' : 'grid-cols-1')}>
               {seats.map((s, i) => {
                 const p = playerById(s.id);
                 if (!p) return null;
+                const isSwapSelected = seatSwapId === s.id;
                 return (
-                  <li key={s.id} className="card relative flex items-center gap-2.5 px-3 py-2">
-                    <span className="w-4 font-mono text-xs text-zinc-500">{i + 1}</span>
-                    <PlayerAvatar avatar={p.avatar} color={s.color} size="sm" />
-                    <span className="flex-1 truncate font-semibold">{p.name}</span>
+                  <li
+                    key={s.id}
+                    className={cn(
+                      'card relative flex items-center gap-2.5 px-3 py-2 transition-all',
+                      isSwapSelected && 'ring-2 ring-violet-400 bg-violet-500/15',
+                    )}
+                  >
+                    <span className="w-5 font-mono text-xs font-bold text-zinc-400">{i + 1}º</span>
+                    <button
+                      type="button"
+                      onClick={() => swapSeatsByClick(s.id)}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                      title="Toca dos jugadores para intercambiar su asiento en la mesa"
+                    >
+                      <PlayerAvatar avatar={p.avatar} color={s.color} size="sm" />
+                      <span className="truncate font-semibold">{p.name}</span>
+                    </button>
                     <button aria-label={`Color de ${p.name}`} onClick={() => setColorFor(colorFor === s.id ? null : s.id)} className="size-8 rounded-full" style={{ background: s.color }} />
                     <button aria-label="Subir" disabled={i === 0} onClick={() => move(i, -1)} className="p-1.5 text-zinc-400 disabled:opacity-30">
                       <ArrowUp className="size-4" />
@@ -466,7 +538,15 @@ export default function NewMatch() {
         </Step>
       )}
 
-      {game && cfg && (
+      {game && cfg && game.mode === 'dice_matrix' && (
+        <Step n={game.teams ? 4 : 3} title="Puntuación">
+          <div className="card p-3.5 text-sm text-zinc-300">
+            Tabla oficial de <b>6 rondas</b> (una casilla por cada símbolo del dado de póker, con el Punto Rojo como comodín). Gana quien sume más puntos al completar las 6 casillas.
+          </div>
+        </Step>
+      )}
+
+      {game && cfg && game.mode !== 'dice_matrix' && (
         <Step n={game.teams ? 4 : 3} title="Puntuación">
           <div className="card space-y-3 p-3.5">
             <p className="text-sm text-zinc-300">

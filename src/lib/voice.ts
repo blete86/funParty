@@ -1,6 +1,7 @@
 /**
  * Intérprete de comandos de voz y texto en español para Fun Party.
  */
+import type { DiceFaceKey } from '../engine/dice';
 import type { Game } from './types';
 import { norm } from './utils';
 import type { BuiltinCommandId, CustomVoiceRule, VoiceUserConfig } from './voiceConfig';
@@ -10,6 +11,9 @@ export type VoiceCommand =
   | { type: 'skip' }
   | { type: 'finish' }
   | { type: 'rematch' }
+  | { type: 'draw_starter' }
+  | { type: 'open_timer' }
+  | { type: 'dice_score'; game: Game | null; playerText: string; face: DiceFaceKey; count: number | null }
   | { type: 'who' }
   | { type: 'losing' }
   | { type: 'all_scores' }
@@ -336,6 +340,10 @@ function matchCustomRule(
       return { type: 'finish' };
     case 'rematch':
       return { type: 'rematch' };
+    case 'draw_starter':
+      return { type: 'draw_starter' };
+    case 'open_timer':
+      return { type: 'open_timer' };
     case 'summary':
       return { type: 'summary' };
     case 'rules':
@@ -387,6 +395,24 @@ function matchCustomRule(
   }
 }
 
+
+const DICE_VOICE_PATTERNS: { face: DiceFaceKey; re: RegExp }[] = [
+  { face: 'ace', re: /\b(puntos?\s+rojos?|circulos?\s+rojos?|comodines?|comodin|ases|as)\b/ },
+  { face: 'black7', re: /\b(puntitos?\s+negros?|puntos?\s+negros?|negros?|sietes?)\b/ },
+  { face: 'red8', re: /\b(puntitos?\s+rojos?|rojos?|ochos?)\b/ },
+  { face: 'j', re: /\b(jotas?|sotas?|letra\s+j|j)\b/ },
+  { face: 'q', re: /\b(damas?|reinas?|caballos?|cus?|letra\s+q|q)\b/ },
+  { face: 'k', re: /\b(reyes|rey|kas?|letra\s+k|k)\b/ },
+];
+
+function detectDiceFaceInText(normText: string): { face: DiceFaceKey; matched: string } | null {
+  for (const item of DICE_VOICE_PATTERNS) {
+    const m = normText.match(item.re);
+    if (m) return { face: item.face, matched: m[0] };
+  }
+  return null;
+}
+
 export function parseCommand(
   raw: string,
   games: Game[],
@@ -418,6 +444,18 @@ export function parseCommand(
   if (allow('rematch') && /^(revancha|echamos (la |otra )?revancha|otra partida igual|repetir partida)$/.test(t)) {
     return { type: 'rematch' };
   }
+  if (allow('open_timer') && /^(?:abre|abrir|pon|poner|ir a(?:l)?|mostrar)\s+(?:el\s+)?(?:temporizador|reloj|cronometro|cuenta atras)$|^(?:temporizador|cronometro)$/.test(t)) {
+    return { type: 'open_timer' };
+  }
+  if (
+    allow('draw_starter') &&
+    /(?:sortea(?:r)?\s+quien\s+(?:empieza|sale)|elige\s+(?:al\s+azar\s+)?quien\s+(?:empieza|sale)|quien\s+empieza\s+al\s+azar|echa(?:r)?\s+a\s+suertes\s+quien\s+(?:empieza|sale))/.test(
+      t,
+    )
+  ) {
+    return { type: 'draw_starter' };
+  }
+
   if (
     allow('losing') &&
     /(?:quien(?:es)?\s+(?:va(?:n)?\s+perdiendo|pierde(?:n)?|va(?:n)?\s+ultimo(?:s)?|va(?:n)?\s+en\s+ultimo\s+lugar|lleva(?:n)?\s+menos))/.test(
@@ -541,6 +579,41 @@ export function parseCommand(
     if (gm && gm[1]) {
       const gStart = gm.index + gm[0].indexOf(gm[1]);
       workingRaw = workingRaw.slice(0, gStart) + ' ' + workingRaw.slice(gStart + gm[1].length);
+    }
+  }
+
+  if (allow('dice_score')) {
+    if (/^(?:borra(?:r)?|vacia(?:r)?|limpia(?:r)?)\b/.test(t)) {
+      const df = detectDiceFaceInText(t);
+      if (df) {
+        let restClear = ` ${t} `.replace(` ${df.matched} `, ' ');
+        if (gameFound) restClear = ` ${restClear} `.replace(` ${gameFound.matched} `, ' ');
+        const pClean = cleanPlayerChunk(
+          restClear.replace(/\b(borra(?:r)?|vacia(?:r)?|limpia(?:r)?|casilla|dados?)\b/g, ' '),
+        );
+        if (pClean) {
+          return { type: 'dice_score', game: gameFound?.game ?? null, playerText: pClean, face: df.face, count: null };
+        }
+      }
+    }
+
+    const numForDice = extractSignedNumber(workingRaw);
+    if (numForDice && !numForDice.isSubtractVerb && numForDice.value >= 0) {
+      const restDiceNorm = norm(`${numForDice.before} ${numForDice.after}`);
+      const df = detectDiceFaceInText(restDiceNorm);
+      if (df) {
+        const withoutFace = ` ${restDiceNorm} `.replace(` ${df.matched} `, ' ').replace(/\bdados?\b/g, ' ');
+        const pClean = cleanPlayerChunk(withoutFace);
+        if (pClean && !/\btodos\b/.test(pClean)) {
+          return {
+            type: 'dice_score',
+            game: gameFound?.game ?? null,
+            playerText: pClean,
+            face: df.face,
+            count: Math.round(numForDice.value),
+          };
+        }
+      }
     }
   }
 

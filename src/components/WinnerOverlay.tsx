@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { toast } from 'sonner';
 import { createPortal } from 'react-dom';
 import { CONFETTI } from '../lib/constants';
+import { playVictorySound } from '../lib/sound';
 import type { Match } from '../lib/types';
 import { fmt, joinNames } from '../lib/utils';
 import { PlayerAvatar } from './PlayerAvatar';
@@ -22,7 +23,10 @@ export function WinnerOverlay({
 }) {
   // Los avisos no deben tapar la celebración.
   useEffect(() => {
-    if (open) toast.dismiss();
+    if (open) {
+      toast.dismiss();
+      playVictorySound();
+    }
   }, [open]);
   const winners = match.players.filter((p) => match.winner_ids.includes(p.id));
   const podium = match.ranking.slice(0, 3);

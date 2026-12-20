@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { useGames } from '../hooks/queries';
 import { speak, unlockAudioOutput } from '../lib/speech';
 import { cn } from '../lib/utils';
+import { DICE_FACE_BY_KEY } from '../engine/dice';
 import { parseCommand } from '../lib/voice';
 import {
   BUILTIN_VOICE_DOCS,
@@ -169,6 +170,19 @@ export function VoiceSettings() {
         break;
       case 'round_info':
         setTestResult('✅ Decir ronda actual y turno sugerido');
+        break;
+      case 'dice_score':
+        setTestResult(
+          parsed.count === null
+            ? `✅ Dados: vaciar casilla ${DICE_FACE_BY_KEY[parsed.face].shortName} de «${parsed.playerText}»`
+            : `✅ Dados: anotar ${parsed.count} dados en ${DICE_FACE_BY_KEY[parsed.face].shortName} a «${parsed.playerText}»`,
+        );
+        break;
+      case 'draw_starter':
+        setTestResult('✅ Sortear al azar quién empieza la partida');
+        break;
+      case 'open_timer':
+        setTestResult('✅ Abrir pantalla del Temporizador');
         break;
       case 'rematch':
         setTestResult('✅ Iniciar revancha con los mismos jugadores');

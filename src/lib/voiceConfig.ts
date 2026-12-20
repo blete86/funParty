@@ -10,6 +10,7 @@ export const VOICE_CONFIG_EVENT = 'funparty:voice-config';
 
 export type BuiltinCommandId =
   | 'score'
+  | 'dice_score'
   | 'subtract'
   | 'score_all'
   | 'score_multi'
@@ -21,6 +22,8 @@ export type BuiltinCommandId =
   | 'who'
   | 'losing'
   | 'create'
+  | 'draw_starter'
+  | 'open_timer'
   | 'rematch'
   | 'finish'
   | 'undo'
@@ -30,6 +33,8 @@ export type BuiltinCommandId =
 
 export type CustomVoiceAction =
   | 'who'
+  | 'open_timer'
+  | 'draw_starter'
   | 'losing'
   | 'points_to_win'
   | 'leader_gap'
@@ -80,6 +85,18 @@ export interface BuiltinCommandDoc {
 }
 
 export const BUILTIN_VOICE_DOCS: BuiltinCommandDoc[] = [
+  {
+    id: 'dice_score',
+    title: 'Anotar casilla en Dados (Negros, Rojos, J, Q, K, As)',
+    syntax: '[Dados,] [apunta] <Jugador>, <Nº> <negros | rojos | jotas | damas | reyes | ases>',
+    examples: [
+      'Pablo, 4 damas',
+      'Apunta 5 reyes a Ana',
+      'Mariló, cero jotas',
+      'Luis, 3 ases (o 3 puntos rojos)',
+      'Borra las damas de Pablo',
+    ],
+  },
   {
     id: 'score',
     title: 'Anotar puntuación a un jugador',
@@ -177,6 +194,18 @@ export const BUILTIN_VOICE_DOCS: BuiltinCommandDoc[] = [
       'Nueva partida de La Cuenta para 4 jugadores',
       'Vamos a jugar a UNO',
     ],
+  },
+  {
+    id: 'draw_starter',
+    title: 'Sortear quién empieza la partida',
+    syntax: 'Sortea quién empieza · ¿Quién sale primero?',
+    examples: ['Sortea quién empieza', 'Elige al azar quién empieza'],
+  },
+  {
+    id: 'open_timer',
+    title: 'Abrir el Temporizador de mesa',
+    syntax: 'Abrir temporizador · Reloj de cuenta atrás',
+    examples: ['Abre el temporizador', 'Pon el reloj'],
   },
   {
     id: 'rematch',
@@ -289,6 +318,14 @@ export const CUSTOM_ACTION_META: Record<
   finish: {
     label: 'Terminar la partida actual',
     hint: 'Frase libre. Ej: "se acabo la partida"',
+  },
+  draw_starter: {
+    label: 'Sortear al azar quién empieza la partida',
+    hint: 'Frase libre. Ej: "echa a suertes quien sale"',
+  },
+  open_timer: {
+    label: 'Abrir pantalla del Temporizador',
+    hint: 'Frase libre. Ej: "pon la cuenta atras"',
   },
   rematch: {
     label: 'Iniciar revancha con los mismos jugadores',

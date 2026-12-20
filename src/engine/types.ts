@@ -1,4 +1,4 @@
-export type ScoreMode = 'points' | 'countdown';
+export type ScoreMode = 'points' | 'countdown' | 'dice_matrix';
 export type WinCondition = 'high' | 'low';
 export type EndType = 'target' | 'rounds' | 'manual' | 'zero';
 export type EntryMode = 'round' | 'free';
@@ -47,6 +47,7 @@ export interface MatchDoc {
   players: MatchPlayer[];
   rounds: Round[];
   turn_offset: number;
+  starter_decided?: boolean;
   status: MatchStatus;
   manually_finished: boolean;
   winner_ids: string[];
@@ -59,7 +60,6 @@ export interface RankingRow {
   player_id: string;
   total: number;
   position: number;
-  /** Cambio de puestos respecto a la ronda anterior: >0 subió, <0 bajó, 0 igual, null sin ronda previa comparable. */
   delta: number | null;
 }
 

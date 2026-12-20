@@ -7,6 +7,7 @@ import Home from './pages/Home';
 import MatchPage from './pages/Match';
 import NewMatch from './pages/NewMatch';
 import Settings from './pages/Settings';
+import TimerPage from './pages/Timer';
 
 export default function App() {
   return (
@@ -17,6 +18,7 @@ export default function App() {
         <Route path="juegos/:id" element={<GameDetail />} />
         <Route path="nueva" element={<NewMatch />} />
         <Route path="partida/:id" element={<MatchPage />} />
+        <Route path="reloj" element={<TimerPage />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="ajustes" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />

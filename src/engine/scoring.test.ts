@@ -9,6 +9,8 @@ import {
   editRound,
   finishNow,
   reopen,
+  setDiceCell,
+  setStarterPlayer,
   skipTurn,
   undoLast,
   viewMatch,
@@ -249,5 +251,40 @@ describe('Evolución de posiciones en clasificación (delta respecto a la últim
       [A, 2, -1],
       [F, 2, 0],
     ]);
+  });
+});
+
+describe('Dados (tabla dice_matrix de 6 símbolos de póker con cálculo ponderado)', () => {
+  it('multiplica cada casilla por el valor del símbolo (4 Q + 5 K = 41) y termina al completar las 6 casillas', () => {
+    const m = match(
+      { mode: 'dice_matrix', end_type: 'rounds', rounds_count: 6, target_score: null },
+      [A, F],
+    );
+    setDiceCell(m, A, 'q', 4);
+    setDiceCell(m, A, 'k', 5);
+    expect(viewMatch(m).totals[A]).toBe(41);
+    expect(m.status).toBe('active');
+
+    setDiceCell(m, A, 'black7', 3);
+    setDiceCell(m, A, 'red8', 2);
+    setDiceCell(m, A, 'j', 0);
+    setDiceCell(m, A, 'ace', 6);
+
+    for (const face of ['black7', 'red8', 'j', 'q', 'k', 'ace'] as const) {
+      setDiceCell(m, F, face, 2);
+    }
+
+    const v = viewMatch(m);
+    expect(m.status).toBe('finished');
+    expect(v.totals[A]).toBe(84);
+    expect(v.totals[F]).toBe(42);
+    expect(m.winner_ids).toEqual([A]);
+  });
+
+  it('sorteo de quién empieza cambia el primer turno sin alterar el orden de los asientos', () => {
+    const m = match({}, [A, F, M]);
+    setStarterPlayer(m, M);
+    expect(m.players.map((p) => p.id)).toEqual([A, F, M]);
+    expect(viewMatch(m).current_player_id).toBe(M);
   });
 });

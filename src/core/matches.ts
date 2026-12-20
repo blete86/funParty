@@ -1,3 +1,4 @@
+import { ensureDiceRounds } from '../engine/scoring';
 import type { GameDoc, MatchDoc, MatchPlayer, MatchSettings, PlayerDoc } from '../engine/types';
 import { PLAYER_COLORS } from '../lib/constants';
 import { HttpError } from './errors';
@@ -9,9 +10,9 @@ export function settingsFor(game: GameDoc, seats: number): MatchSettings {
   return {
     mode: game.mode,
     win_condition: game.win_condition,
-    end_type: game.mode === 'countdown' ? 'zero' : game.end_type,
+    end_type: game.mode === 'countdown' ? 'zero' : game.mode === 'dice_matrix' ? 'rounds' : game.end_type,
     target_score: game.target_by_players?.[key] ?? game.target_score,
-    rounds_count: game.rounds_count,
+    rounds_count: game.mode === 'dice_matrix' ? 6 : game.rounds_count,
     start_score: game.start_scores?.[key] ?? game.start_score_default ?? 0,
     entry_mode: game.entry_mode,
     entry_label: game.entry_label || 'puntos',
@@ -24,7 +25,8 @@ export function applyOverrides(s: MatchSettings, o: Record<string, unknown> | un
   if (!o) return s;
   const out = { ...s };
   if (o.win_condition === 'high' || o.win_condition === 'low') out.win_condition = o.win_condition;
-  if (out.mode !== 'countdown' && ['target', 'rounds', 'manual'].includes(String(o.end_type)))
+  if (out.mode === 'dice_matrix') { out.end_type = 'rounds'; out.rounds_count = 6; }
+  else if (out.mode !== 'countdown' && ['target', 'rounds', 'manual'].includes(String(o.end_type)))
     out.end_type = o.end_type as MatchSettings['end_type'];
   if (o.target_score !== undefined) out.target_score = int(o.target_score);
   if (o.rounds_count !== undefined) out.rounds_count = int(o.rounds_count);
@@ -84,7 +86,7 @@ export function buildMatch(
 
   const settings = applyOverrides(settingsFor(game, seats.length), overrides);
   const nowIso = new Date().toISOString();
-  return {
+  const doc: MatchDoc = {
     id: uuid(),
     game_id: game.id,
     game_name: game.name,
@@ -99,6 +101,9 @@ export function buildMatch(
     winner_ids: [],
     created_at: nowIso,
     updated_at: nowIso,
+    starter_decided: false,
     finished_at: null,
   };
+  ensureDiceRounds(doc);
+  return doc;
 }

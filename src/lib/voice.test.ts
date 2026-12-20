@@ -10,6 +10,7 @@ const games = [
   g('uno', 'UNO'),
   g('virus', 'Virus!'),
   g('flip-7', 'Flip 7'),
+  g('cubilete', 'Dados', ['cubilete', 'dados']),
 ];
 
 describe('parseCommand (comandos originales + nuevos)', () => {
@@ -116,6 +117,32 @@ describe('parseCommand (comandos originales + nuevos)', () => {
     expect(parseCommand('¿De cuánto gana el primero?', games).type).toBe('leader_gap');
     expect(parseCommand('¿A quién le toca?', games).type).toBe('round_info');
     expect(parseCommand('Revancha', games).type).toBe('rematch');
+    expect(parseCommand('Abre el temporizador', games).type).toBe('open_timer');
+    expect(parseCommand('Sortea quién empieza', games).type).toBe('draw_starter');
+    expect(parseCommand('Pablo, 4 damas', games)).toMatchObject({
+      type: 'dice_score',
+      playerText: 'pablo',
+      face: 'q',
+      count: 4,
+    });
+    expect(parseCommand('Apunta 5 reyes a Ana', games)).toMatchObject({
+      type: 'dice_score',
+      playerText: 'ana',
+      face: 'k',
+      count: 5,
+    });
+    expect(parseCommand('Mariló, cero jotas', games)).toMatchObject({
+      type: 'dice_score',
+      playerText: 'marilo',
+      face: 'j',
+      count: 0,
+    });
+    expect(parseCommand('Borra las damas de Pablo', games)).toMatchObject({
+      type: 'dice_score',
+      playerText: 'pablo',
+      face: 'q',
+      count: null,
+    });
   });
 
   it('NUEVO: ¿quién va perdiendo? y dime la puntuación de todos los jugadores', () => {

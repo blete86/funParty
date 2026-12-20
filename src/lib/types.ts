@@ -1,4 +1,4 @@
-export type ScoreMode = 'points' | 'countdown';
+export type ScoreMode = 'points' | 'countdown' | 'dice_matrix';
 export type WinCondition = 'high' | 'low';
 export type EndType = 'target' | 'rounds' | 'manual' | 'zero';
 export type EntryMode = 'round' | 'free';
@@ -89,6 +89,7 @@ export interface Match {
   players: MatchPlayer[];
   rounds: Round[];
   turn_offset: number;
+  starter_decided?: boolean;
   status: 'active' | 'finished';
   manually_finished: boolean;
   winner_ids: string[];
@@ -117,6 +118,8 @@ export interface Stats {
     played: number;
     wins: number;
     win_rate: number;
+    current_streak: number;
+    best_streak: number;
     by_game: { game_id: string; game_name: string; game_emoji: string; played: number; wins: number; best: number | null }[];
   }[];
   games: {
@@ -127,6 +130,10 @@ export interface Stats {
     played: number;
     top_player_id: string | null;
     top_player_wins: number;
+    record_score: number | null;
+    record_player_name: string | null;
+    win_condition: WinCondition;
+    entry_label: string;
   }[];
   recent: {
     id: string;

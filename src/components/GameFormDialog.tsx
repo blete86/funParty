@@ -81,9 +81,9 @@ function toPayload(f: FormState): Partial<Game> {
     color: f.color,
     mode: f.mode,
     win_condition: f.win_condition,
-    end_type: f.mode === 'countdown' ? 'zero' : f.end_type,
+    end_type: f.mode === 'countdown' ? 'zero' : f.mode === 'dice_matrix' ? 'rounds' : f.end_type,
     target_score: num(f.target_score),
-    rounds_count: num(f.rounds_count),
+    rounds_count: f.mode === 'dice_matrix' ? 6 : num(f.rounds_count),
     start_scores: Object.fromEntries(
       Object.entries(f.start_scores)
         .filter(([, v]) => v.trim() !== '')
@@ -184,9 +184,9 @@ export function GameFormDialog({
 
   async function save() {
     if (!f.name.trim()) return toast.error('El nombre es obligatorio');
-    if (f.mode !== 'countdown' && f.end_type === 'target' && !(Number(f.target_score) > 0))
+    if (f.mode === 'points' && f.end_type === 'target' && !(Number(f.target_score) > 0))
       return toast.error('Indica la puntuación objetivo');
-    if (f.mode !== 'countdown' && f.end_type === 'rounds' && !(Number(f.rounds_count) > 0))
+    if (f.mode === 'points' && f.end_type === 'rounds' && !(Number(f.rounds_count) > 0))
       return toast.error('Indica el número de rondas');
     setSaving(true);
     try {
@@ -269,8 +269,9 @@ export function GameFormDialog({
             value={f.mode}
             onChange={(v) => set('mode', v)}
             options={[
-              { value: 'points', label: 'Sumar puntos' },
-              { value: 'countdown', label: 'Presupuesto que se gasta' },
+              { value: 'points', label: 'Puntos' },
+              { value: 'countdown', label: 'Presupuesto' },
+              { value: 'dice_matrix', label: 'Tabla Dados' },
             ]}
           />
         </div>

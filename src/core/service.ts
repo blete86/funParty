@@ -1,10 +1,14 @@
+import type { DiceFaceKey } from '../engine/dice';
 import {
   addRound,
   addScore,
   deleteRound,
   editRound,
+  ensureDiceRounds,
   finishNow,
   reopen,
+  setDiceCell,
+  setStarterPlayer,
   settleStatus,
   skipTurn,
   undoLast,
@@ -58,12 +62,28 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
 
   return {
     seedIfEmpty() {
-      if (repo.all('games').length) return false;
-      const epochIso = '2025-01-01T00:00:00.000Z';
-      repo.transaction(() =>
-        seedGames().forEach((g) => repo.put('games', { ...g, updated_at: g.updated_at ?? epochIso })),
-      );
-      return true;
+      const existingGames = repo.all<GameDoc>('games');
+      if (!existingGames.length) {
+        const epochIso = '2025-01-01T00:00:00.000Z';
+        repo.transaction(() =>
+          seedGames().forEach((g) => repo.put('games', { ...g, updated_at: g.updated_at ?? epochIso })),
+        );
+        return true;
+      }
+      const migrationDone = repo.getSetting('__migrated_dados_matrix_v1');
+      const existingCubilete = repo.get<GameDoc>('games', 'cubilete');
+      const officialDados = seedGames().find((s) => s.id === 'cubilete');
+      if (officialDados && existingCubilete && (!migrationDone || existingCubilete.mode !== 'dice_matrix')) {
+        repo.put('games', {
+          ...officialDados,
+          hidden: existingCubilete.hidden,
+          images: existingCubilete.images?.length ? existingCubilete.images : officialDados.images,
+          image_url: existingCubilete.image_url ?? officialDados.image_url,
+          updated_at: new Date().toISOString(),
+        });
+        repo.setSetting('__migrated_dados_matrix_v1', '1');
+      }
+      return false;
     },
 
     games: {
@@ -201,6 +221,10 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
       },
       score: (id: string, playerId: unknown, value: unknown) =>
         mutate(id, (m) => addScore(m, String(playerId ?? ''), value)),
+      setDiceCell: (id: string, playerId: string, face: DiceFaceKey, count: number | null) =>
+        mutate(id, (m) => setDiceCell(m, playerId, face, count)),
+      setStarter: (id: string, starterPlayerId: string | null) =>
+        mutate(id, (m) => setStarterPlayer(m, starterPlayerId)),
       skip: (id: string, targetPlayerId?: string) =>
         mutate(id, (m) => skipTurn(m, targetPlayerId)),
       undo: (id: string) => mutate(id, undoLast),
@@ -218,6 +242,7 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
           players: old.players.map((p) => ({ ...p })),
           rounds: [],
           turn_offset: 0,
+          starter_decided: false,
           status: 'active',
           manually_finished: false,
           winner_ids: [],
@@ -225,6 +250,7 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
           updated_at: nowIso,
           finished_at: null,
         });
+        ensureDiceRounds(match);
         repo.put('matches', match);
         return viewMatch(match);
       },

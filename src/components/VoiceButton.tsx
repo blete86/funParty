@@ -16,6 +16,7 @@ import {
   unlockAudioOutput,
 } from '../lib/speech';
 import type { Game, Match, MatchPlayer, Player } from '../lib/types';
+import { DICE_FACE_BY_KEY } from '../engine/dice';
 import { fmt, joinNames } from '../lib/utils';
 import { matchName, parseCommand } from '../lib/voice';
 import {
@@ -207,6 +208,52 @@ export function VoiceButton() {
       };
 
       switch (cmd.type) {
+        case 'open_timer': {
+          navigate('/reloj');
+          toast.success('Temporizador abierto');
+          say('Temporizador listo');
+          break;
+        }
+
+        case 'draw_starter': {
+          const m = needMatch();
+          const chosen = m.players[Math.floor(Math.random() * m.players.length)];
+          const updated = await api.matches.setStarter(m.id, chosen.id);
+          refresh(updated);
+          const msg = `Por sorteo empieza ${chosen.name}`;
+          toast.success(`🎲 ${msg}`);
+          say(msg);
+          if (m.id !== routeMatchId) navigate(`/partida/${m.id}`);
+          break;
+        }
+
+        case 'dice_score': {
+          const diceMatch =
+            (cmd.game ? matches.find((m) => m.status === 'active' && m.game_id === cmd.game!.id) : null) ??
+            (current?.settings.mode === 'dice_matrix' ? current : null) ??
+            matches.find((m) => m.status === 'active' && m.settings.mode === 'dice_matrix') ??
+            null;
+          if (!diceMatch) {
+            throw new Error('No hay ninguna partida de Dados en curso');
+          }
+          const seat = findSeatByText(cmd.playerText, diceMatch.players);
+          if (!seat) throw new Error(`No encuentro a «${cmd.playerText}» en la partida de ${diceMatch.game_name}`);
+          const spec = DICE_FACE_BY_KEY[cmd.face];
+          const m = await api.matches.setDiceCell(diceMatch.id, seat.id, cmd.face, cmd.count);
+          refresh(m);
+          if (cmd.count === null) {
+            const msg = `Casilla ${spec.shortName} de ${seat.name} vaciada. Total ${fmt(m.totals[seat.id])} puntos`;
+            toast.success(msg);
+            say(msg);
+          } else {
+            const msg = `${seat.name}: ${cmd.count} en ${spec.shortName} (total ${fmt(m.totals[seat.id])} puntos)`;
+            toast.success(msg);
+            say(`${seat.name}, ${cmd.count} en ${spec.shortName}. Total ${fmt(m.totals[seat.id])}`);
+          }
+          if (diceMatch.id !== routeMatchId) navigate(`/partida/${m.id}`);
+          break;
+        }
+
         case 'score': {
           const target = needMatch(cmd.game);
           const seat = findSeatByText(cmd.playerText, target.players);
