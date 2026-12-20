@@ -6,6 +6,9 @@ import { Toaster } from 'sonner';
 import App from './App';
 import { ConfirmProvider } from './components/ui/Confirm';
 import './index.css';
+import { applyAppearanceToDom } from './lib/themes';
+
+applyAppearanceToDom();
 import { setApi } from './lib/api';
 import { initAutomaticCloudSync } from './lib/cloudSync';
 import { setBackup } from './lib/local/backup';

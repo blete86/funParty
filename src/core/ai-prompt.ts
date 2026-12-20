@@ -27,7 +27,7 @@ export interface AiGameSheet {
 export const AI_PROMPT = (name: string, context?: string) => `Eres un experto en juegos de mesa y de cartas. Prepara la ficha del juego "${name}" para una app de marcador en español de España.
 Responde SOLO con un objeto JSON válido (sin markdown ni comentarios) con estas claves:
 name (nombre oficial), emoji (1 emoji), category (2-3 palabras, p. ej. "Descarte / Memoria"), description (1 frase),
-manufacturer (editorial), objective (1 frase), setup (array de pasos), rules (array de pasos de cómo se juega),
+manufacturer (editorial), duration_text (duración oficial del fabricante, ej. "20–30 min"), similar_games (array de 3 objetos {"name":"Nombre","reason":"1 frase de por qué se parece"}), objective (1 frase), setup (array de pasos), rules (array de pasos de cómo se juega),
 scoring_notes (array de notas de puntuación),
 mode ("points" si se suman puntos, "countdown" si cada jugador gasta un presupuesto),
 win_condition ("high" si gana quien tiene más, "low" si gana quien tiene menos),

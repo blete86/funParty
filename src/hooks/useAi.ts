@@ -11,6 +11,7 @@ import {
   type MultiAiStore,
 } from '../lib/ai';
 import { api } from '../lib/api';
+import { fetchBggDetails, searchBggGames } from '../lib/bgg';
 import type { Game } from '../lib/types';
 import { WORKER_URL_EVENT } from '../lib/workerUrl';
 import { keys } from './queries';
@@ -90,10 +91,30 @@ export function useDeviceAiGeneration() {
       await api.games.update(game.id, { ai_status: 'pending', ai_error: null });
       await refresh();
       try {
-        const { sheet, usedProvider } = await generateGameSheetSmart(game.name, gameContext(game));
+        // Si la ficha aún no tiene imágenes reales, intentamos traer portada y galería de BoardGameGeek en paralelo
+        const latestBefore = await api.games.get(game.id);
+        let extraBgg: Partial<Game> = {};
+        if (!latestBefore.images?.length) {
+          const bggId = latestBefore.bgg_id ?? (await searchBggGames(game.name))[0]?.id ?? null;
+          if (bggId) {
+            const det = await fetchBggDetails(bggId);
+            if (det?.images?.length) {
+              extraBgg = {
+                bgg_id: bggId,
+                image_url: det.imageUrl ?? det.images[0],
+                images: det.images,
+                ...(latestBefore.manufacturer ? {} : { manufacturer: det.manufacturer }),
+                ...(latestBefore.duration_text ? {} : { duration_text: det.durationText }),
+              };
+            }
+          }
+        }
+        const { sheet, usedProvider } = await generateGameSheetSmart(game.name, gameContext({ ...latestBefore, ...extraBgg }));
         await api.games.update(game.id, {
           ...sheet,
-          name: sheet.name || game.name,
+          ...extraBgg,
+          name: latestBefore.name || sheet.name || game.name,
+          manufacturer: latestBefore.manufacturer || extraBgg.manufacturer || sheet.manufacturer || '',
           ai_status: 'ready',
           ai_error: null,
         });

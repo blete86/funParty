@@ -48,6 +48,12 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   if (has('images')) g.images = strList(body.images, 60);
   if (has('image_url')) g.image_url = str(body.image_url, 3_000_000) || null;
   if (has('bgg_id')) g.bgg_id = int(body.bgg_id);
+  if (has('similar_games') && Array.isArray(body.similar_games)) {
+    g.similar_games = (body.similar_games as Record<string, unknown>[])
+      .map((x) => ({ name: str(x?.name, 80), reason: str(x?.reason, 300) }))
+      .filter((x) => Boolean(x.name))
+      .slice(0, 8);
+  }
   if (has('ai_status')) g.ai_status = (['pending', 'ready', 'error'] as const).find((s) => s === body.ai_status) ?? null;
   if (has('ai_error')) g.ai_error = str(body.ai_error, 500) || null;
   if (g.mode === 'countdown') g.end_type = 'zero';

@@ -7,6 +7,9 @@
   --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   --color-page: #090a10;
+  --color-nav: #0c0d14;
+  --theme-glow-1: rgba(139, 92, 246, 0.16);
+  --theme-glow-2: rgba(6, 182, 212, 0.09);
   --color-surface: #13131f;
   --color-surface-2: #191b2a;
   --color-surface-3: #1f2233;

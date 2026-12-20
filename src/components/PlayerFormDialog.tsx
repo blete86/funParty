@@ -88,7 +88,7 @@ export function PlayerFormDialog({
         </div>
         <div>
           <p className="label">Avatar</p>
-          <div className="grid grid-cols-8 gap-1.5">
+          <div className="grid max-h-44 grid-cols-8 gap-1.5 overflow-y-auto pr-1">
             {PLAYER_AVATARS.map((a) => (
               <button
                 key={a}

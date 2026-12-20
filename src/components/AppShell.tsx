@@ -70,11 +70,11 @@ export function AppShell() {
   }, []);
 
   return (
-    <div className={cn('min-h-dvh bg-[#090A10] text-zinc-100', isTv && 'text-[106%]')}>
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(139,92,246,0.14),transparent_55%),radial-gradient(ellipse_at_bottom_right,rgba(6,182,212,0.08),transparent_50%)]" />
+    <div className={cn('min-h-dvh bg-page text-zinc-100', isTv && 'text-[106%]')}>
+      <div className="pointer-events-none fixed inset-0" style={{ background: "radial-gradient(ellipse at top left, var(--theme-glow-1), transparent 55%), radial-gradient(ellipse at bottom right, var(--theme-glow-2), transparent 50%)" }} />
 
       {isWide && isPortraitViewport && (
-        <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#090A10]/95 p-6 text-center backdrop-blur-md">
+        <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-page/95 p-6 text-center backdrop-blur-md">
           <RotateCw className="size-14 animate-spin text-cyan-400" style={{ animationDuration: '4s' }} />
           <h2 className="mt-4 text-2xl font-extrabold">Gira la pantalla en horizontal</h2>
           <p className="mt-2 max-w-xs text-sm text-zinc-400">
@@ -94,7 +94,7 @@ export function AppShell() {
         <div className="relative z-10 flex min-h-dvh">
           <aside
             className={cn(
-              'sticky top-0 flex h-dvh shrink-0 flex-col items-center justify-between border-r border-[#262a3b]/80 bg-[#0c0d14]/90 py-4 backdrop-blur-xl',
+              'sticky top-0 flex h-dvh shrink-0 flex-col items-center justify-between border-r border-line bg-[var(--color-nav)]/90 py-4 backdrop-blur-xl',
               isTv ? 'w-26 px-2.5' : 'w-20 px-2',
             )}
           >
@@ -139,7 +139,7 @@ export function AppShell() {
           <main className="relative z-10 mx-auto w-full max-w-2xl px-4 pt-4 pb-36">
             <Outlet />
           </main>
-          <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-[#262a3b]/80 bg-[#0c0d14]/85 backdrop-blur-xl">
+          <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-[var(--color-nav)]/85 backdrop-blur-xl">
             <div className="mx-auto flex max-w-2xl">
               {NAV.map(({ to, label, icon: Icon, end }) => (
                 <NavLink

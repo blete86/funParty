@@ -220,7 +220,7 @@ export default function GameDetail() {
                     referrerPolicy="no-referrer"
                     loading="lazy"
                     onError={(e) => (e.currentTarget.style.display = 'none')}
-                    className="absolute inset-0 h-full w-full object-cover"
+                    className="absolute inset-0 h-full w-full bg-black/35 object-contain p-1"
                   />
                 </button>
               ))}

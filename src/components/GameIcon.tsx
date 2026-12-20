@@ -2,41 +2,40 @@ import { useState } from 'react';
 import type { Game } from '../lib/types';
 import { alpha, cn } from '../lib/utils';
 
-/** Icono del juego: la imagen marcada con ★ o, si no hay, su emoji sobre su color. */
 export function GameIcon({
   game,
   emoji,
   color,
-  className,
   alt,
+  className,
 }: {
   game?: Pick<Game, 'image_url' | 'emoji' | 'color' | 'name'> | null;
   emoji?: string;
   color?: string;
-  className?: string;
-  /** Texto alternativo; usa "" si el icono va junto al nombre del juego. */
   alt?: string;
+  className?: string;
 }) {
-  const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading');
-  const img = game?.image_url;
-  const c = game?.color ?? color ?? '#8B5CF6';
+  const [ok, setOk] = useState(false);
+  const [err, setErr] = useState(false);
+  const c = color ?? game?.color ?? '#8B5CF6';
+  const e = emoji ?? game?.emoji ?? '🎴';
+  const src = game?.image_url;
+
   return (
     <span
-      className={cn('relative inline-flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl text-xl', className)}
-      style={{ background: alpha(c, 0.2) }}
+      className={cn('relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-xl text-2xl', className)}
+      style={{ background: alpha(c, 0.22) }}
     >
-      <span aria-hidden className={state === 'ok' ? 'opacity-0' : ''}>
-        {game?.emoji ?? emoji ?? '🎴'}
-      </span>
-      {img && state !== 'error' && (
+      {(!src || !ok || err) && <span aria-hidden>{e}</span>}
+      {src && !err && (
         <img
-          src={img}
+          src={src}
           alt={alt ?? game?.name ?? ''}
-          onLoad={() => setState('ok')}
-          onError={() => setState('error')}
-          className={cn('absolute inset-0 h-full w-full object-cover transition-opacity', state === 'ok' ? 'opacity-100' : 'opacity-0')}
           loading="lazy"
           referrerPolicy="no-referrer"
+          onLoad={() => setOk(true)}
+          onError={() => setErr(true)}
+          className={cn('absolute inset-0 h-full w-full object-contain p-0.5 transition-opacity', ok ? 'opacity-100' : 'opacity-0')}
         />
       )}
     </span>

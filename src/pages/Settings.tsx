@@ -8,6 +8,7 @@ import { VoiceSettings } from '../components/VoiceSettings';
 import { PageHeader } from '../components/AppShell';
 import { CloudSyncSettings } from '../components/CloudSyncSettings';
 import { DisplaySettings } from '../components/DisplaySettings';
+import { ThemeLogoSettings } from '../components/ThemeLogoSettings';
 import { GamesManager } from '../components/GamesManager';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { PlayerFormDialog } from '../components/PlayerFormDialog';
@@ -21,8 +22,8 @@ import { getBackup } from '../lib/local/backup';
 import type { Player } from '../lib/types';
 import { joinNames, shortDate } from '../lib/utils';
 
-type Tab = 'jugadores' | 'juegos' | 'pantalla' | 'ia' | 'nube' | 'voz' | 'partidas';
-const VALID_TABS: Tab[] = ['jugadores', 'juegos', 'pantalla', 'ia', 'nube', 'voz', 'partidas'];
+type Tab = 'jugadores' | 'juegos' | 'temas' | 'pantalla' | 'ia' | 'nube' | 'voz' | 'partidas';
+const VALID_TABS: Tab[] = ['jugadores', 'juegos', 'temas', 'pantalla', 'ia', 'nube', 'voz', 'partidas'];
 
 function PlayersTab() {
   const { data: players = [] } = usePlayers();
@@ -273,6 +274,7 @@ export default function Settings() {
         options={[
           { value: 'jugadores', label: 'Jugadores' },
           { value: 'juegos', label: 'Juegos' },
+          { value: 'temas', label: 'Temas y Logo' },
           { value: 'pantalla', label: 'Pantalla' },
           { value: 'ia', label: 'IA' },
           { value: 'nube', label: 'Nube' },
@@ -282,6 +284,7 @@ export default function Settings() {
       />
       {tab === 'jugadores' && <PlayersTab />}
       {tab === 'juegos' && <GamesManager />}
+      {tab === 'temas' && <ThemeLogoSettings />}
       {tab === 'pantalla' && <DisplaySettings />}
       {tab === 'ia' && <AiSettings />}
       {tab === 'nube' && <CloudSyncSettings />}

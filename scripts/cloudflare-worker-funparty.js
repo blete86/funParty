@@ -1,9 +1,9 @@
 /**
- * Fun Party — Cloudflare Worker Dedicado v1.2:
+ * Fun Party — Cloudflare Worker Dedicado v1.3:
  *   1. Bóveda Cifrada Zero-Knowledge PC ↔ Móvil en Cloudflare KV (PBKDF2 + AES-256-GCM):
  *      - Binding KV requerido en Settings → Bindings: FUNPARTY_KV
  *      - Variable Secreta requerida en Settings → Variables and Secrets: SYNC_SECRET
- *   2. Puente CORS seguro para IA (NVIDIA NIM, Groq) y BoardGameGeek (boardgamegeek.com, api.geekdo.com).
+ *   2. Puente CORS seguro para IA (NVIDIA NIM, Groq) y BoardGameGeek (api.geekdo.com, boardgamegeek.com).
  */
 
 const VAULT_PRIMARY_KEY = "fun_party_vault_v1";
@@ -17,6 +17,9 @@ const ALLOWED_PROXY_HOSTS = new Set([
   "api.geekdo.com",
   "geekdo.com",
 ]);
+
+const BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 function buildCorsHeaders(request, env) {
   const configuredOrigin = env && env.ALLOWED_ORIGIN ? String(env.ALLOWED_ORIGIN).trim() : "*";
@@ -137,7 +140,7 @@ export default {
       return jsonResponse(
         {
           ok: true,
-          service: "fun-party-worker-vault-v1.2",
+          service: "fun-party-worker-vault-v1.3",
           kvBound: Boolean(kv),
           secretConfigured: Boolean(env && env.SYNC_SECRET && String(env.SYNC_SECRET).trim().length >= 6),
           timestamp: new Date().toISOString(),
@@ -166,15 +169,21 @@ export default {
       return jsonResponse({ ok: false, error: "Host no autorizado en el proxy de Fun Party." }, 403, corsHeaders);
     }
 
+    const isBgg = hostname.includes("geekdo.com") || hostname.includes("boardgamegeek.com");
     const upstreamHeaders = new Headers();
     const authHeader = request.headers.get("Authorization");
-    if (authHeader) upstreamHeaders.set("Authorization", authHeader);
+    if (authHeader && !isBgg) upstreamHeaders.set("Authorization", authHeader);
+
     const accept = request.headers.get("Accept");
-    if (accept) upstreamHeaders.set("Accept", accept);
-    else upstreamHeaders.set("Accept", "application/json, text/html, */*");
+    upstreamHeaders.set("Accept", accept || "application/json, text/html, */*");
+    upstreamHeaders.set("User-Agent", BROWSER_UA);
+    if (isBgg) {
+      upstreamHeaders.set("Referer", "https://boardgamegeek.com/");
+      upstreamHeaders.set("Origin", "https://boardgamegeek.com");
+    }
+
     const contentType = request.headers.get("Content-Type");
     if (contentType && request.method === "POST") upstreamHeaders.set("Content-Type", contentType);
-    upstreamHeaders.set("User-Agent", "Mozilla/5.0 (compatible; FunPartyPWA/3.2)");
 
     const forwardMethod = request.method === "POST" ? "POST" : "GET";
     try {
