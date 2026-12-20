@@ -104,6 +104,7 @@ describe('parseCommand (comandos originales + nuevos)', () => {
       game: { id: 'uno' },
       playerText: null,
     });
+    expect(parseCommand('¿Cuánto le falta a Ana para ganar?', games)).toMatchObject({ type: 'points_to_win', playerText: 'ana' });
     expect(parseCommand('¿Cuántos puntos le faltan a Pablo para ganar?', games)).toMatchObject({
       type: 'points_to_win',
       playerText: 'pablo',

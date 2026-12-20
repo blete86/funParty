@@ -433,7 +433,7 @@ export function parseCommand(
   // "¿Cuántos puntos faltan para ganar?"
   if (
     allow('points_to_win') &&
-    /(?:cuanto(?:s)?\s+(?:[a-z]+\s+)?falta(?:n)?|puntos?\s+falta(?:n)?|que\s+falta\s+para\s+(?:ganar|terminar|acabar|cerrar)|cuanto\s+queda\s+para\s+(?:ganar|terminar|acabar))/.test(
+    /(?:cuanto(?:s|as)?(?:\s+[a-zñ]+){0,3}\s+falta(?:n)?|(?:puntos?|euros?|victorias?|rondas?)(?:\s+le|\s+les)?\s+falta(?:n)?|que(?:\s+le|\s+les)?\s+falta\s+para\s+(?:ganar|terminar|acabar|cerrar)|cuanto(?:\s+le|\s+les)?\s+queda\s+para\s+(?:ganar|terminar|acabar|cerrar))/.test(
       t,
     )
   ) {
