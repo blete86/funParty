@@ -19,6 +19,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { CloudSyncButton, GlobalQuickControls, useIsWideShell } from '../components/AppShell';
 import { GameFormDialog } from '../components/GameFormDialog';
 import { GameIcon } from '../components/GameIcon';
 import { ImagesDialog } from '../components/ImagesDialog';
@@ -106,6 +107,7 @@ export default function GameDetail() {
   const { data: game, isLoading, error } = useGame(id);
   const { layoutMode } = useDisplayPrefs();
   const isWide = layoutMode !== 'mobile';
+  const isWideShell = useIsWideShell();
 
   const [editing, setEditing] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -140,13 +142,16 @@ export default function GameDetail() {
         className="px-4 pt-4 pb-5"
         style={{ background: `linear-gradient(180deg, ${alpha(game.color, 0.2)}, transparent)` }}
       >
-        <Link
-          to="/juegos"
-          aria-label="Volver"
-          className="inline-flex size-10 items-center justify-center rounded-xl border border-line-strong bg-surface/80 text-zinc-200 backdrop-blur hover:bg-surface-2"
-        >
-          <ArrowLeft className="size-4" />
-        </Link>
+        <div className="flex items-center justify-between gap-2">
+          <Link
+            to="/juegos"
+            aria-label="Volver"
+            className="inline-flex size-10 items-center justify-center rounded-xl border border-line-strong bg-surface/80 text-zinc-200 backdrop-blur hover:bg-surface-2"
+          >
+            <ArrowLeft className="size-4" />
+          </Link>
+          {!isWideShell ? <GlobalQuickControls compactLayout /> : <CloudSyncButton compact />}
+        </div>
 
         <div className="mt-3.5 flex flex-wrap items-center gap-4 sm:flex-nowrap">
           {/* Portada directa sin mini marco, adaptada a su proporción real y con límites máximos */}

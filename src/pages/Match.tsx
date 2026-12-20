@@ -19,7 +19,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { LayoutModeButton } from '../components/AppShell';
+import { CloudSyncButton, LayoutModeButton, QuickSchemeButton, useIsWideShell } from '../components/AppShell';
 import { DiceMatrixBoard } from '../components/DiceMatrixBoard';
 import { GameIcon } from '../components/GameIcon';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -61,6 +61,7 @@ export default function MatchPage() {
   const { data: match, isLoading, error } = useMatch(id);
   const { data: games = [] } = useGames();
   const { layoutMode } = useDisplayPrefs();
+  const isWideShell = useIsWideShell();
   const isWide = layoutMode !== 'mobile';
 
   const [selected, setSelected] = useState<string | null>(null);
@@ -346,7 +347,9 @@ export default function MatchPage() {
           </div>
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             <WakeScreenToggle matchActive={active} />
-            <LayoutModeButton compact />
+            <CloudSyncButton compact />
+            {!isWideShell && <QuickSchemeButton compact />}
+            {!isWideShell && <LayoutModeButton compact />}
             {(
               [
                 ['summary', 'Resumen', ListOrdered],

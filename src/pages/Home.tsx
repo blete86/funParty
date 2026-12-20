@@ -1,15 +1,12 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Cloud, Loader2, Mic, Plus, Sparkles } from 'lucide-react';
+import { ChevronRight, Mic, Plus, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
-import { LayoutModeButton, QuickSchemeButton } from '../components/AppShell';
+import { CloudSyncButton, GlobalQuickControls, useIsWideShell } from '../components/AppShell';
 import { BrandLogo } from '../components/BrandLogo';
 import { GameIcon } from '../components/GameIcon';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { MagneticButton } from '../components/ui/MagneticButton';
 import { useGames, useMatches } from '../hooks/queries';
-import { getCloudSyncStatus, onCloudSyncStateChange, runEncryptedCloudSync } from '../lib/cloudSync';
 import { useDisplayPrefs } from '../lib/displayPrefs';
 import { useAppearance } from '../lib/themes';
 import { cn, joinNames } from '../lib/utils';
@@ -20,6 +17,7 @@ export default function Home() {
   const { layoutMode } = useDisplayPrefs();
   const { designSystem } = useAppearance();
   const isPrisma = designSystem === 'prisma';
+  const isWideShell = useIsWideShell();
 
   const [winWide, setWinWide] = useState(false);
   useEffect(() => {
@@ -31,61 +29,12 @@ export default function Home() {
 
   const isWide = layoutMode !== 'mobile' || winWide;
   const active = matches.filter((m) => m.status === 'active');
-
-  const qc = useQueryClient();
   const navigate = useNavigate();
-  const [cloud, setCloud] = useState(() => getCloudSyncStatus());
 
-  useEffect(() => onCloudSyncStateChange(setCloud), []);
-
-  async function handleCloudIconClick() {
-    if (!cloud.ready) {
-      navigate('/ajustes?tab=nube');
-      return;
-    }
-    if (cloud.syncing) return;
-    try {
-      const msg = await runEncryptedCloudSync('merge', undefined, () => qc.invalidateQueries());
-      toast.success(msg);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  }
-
-  const syncedDotColor = cloud.syncing
-    ? 'bg-amber-400'
-    : cloud.ready && cloud.lastSyncIso
-      ? 'bg-emerald-400'
-      : cloud.configured
-        ? 'bg-amber-400'
-        : 'bg-zinc-600';
-
-  const topControls = (
-    <div className="flex shrink-0 items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => void handleCloudIconClick()}
-        aria-label={cloud.badgeText}
-        title={cloud.ready ? `${cloud.badgeText} (toca para sincronizar)` : 'Configurar sincronización en la nube'}
-        className="relative flex size-9 items-center justify-center rounded-xl border border-line-strong bg-surface/85 text-zinc-200 transition-colors hover:bg-surface-2"
-      >
-        {cloud.syncing ? (
-          <Loader2 className="size-4 animate-spin text-violet-400" />
-        ) : (
-          <Cloud className={cn('size-4', cloud.ready ? 'text-violet-400' : 'text-zinc-500')} />
-        )}
-        <span className={cn('absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-page', syncedDotColor)} />
-      </button>
-      <QuickSchemeButton compact />
-      <LayoutModeButton />
-    </div>
-  );
-
-  // Diseño creado desde cero: PRISMA · AURORA STUDIO (asimétrico en horizontal, hero degradado con botón magnético en vertical)
+  // Diseño Prisma · Aurora Studio
   if (isPrisma) {
     return (
       <div className={cn('space-y-6', isWide && 'grid grid-cols-12 items-start gap-6 space-y-0')}>
-        {/* Panel Hero Aurora */}
         <section
           className={cn(
             'relative overflow-hidden rounded-[30px] border border-line-strong/75 p-5 shadow-[0_22px_50px_-18px_rgba(0,0,0,0.55)] sm:p-6',
@@ -98,22 +47,7 @@ export default function Home() {
         >
           <div className="flex items-start justify-between gap-3">
             <BrandLogo size="lg" />
-            {!isWide && topControls}
-            {isWide && (
-              <button
-                type="button"
-                onClick={() => void handleCloudIconClick()}
-                title={cloud.badgeText}
-                className="relative flex size-9 items-center justify-center rounded-xl border border-line-strong bg-surface/80 text-zinc-200 hover:bg-surface-2"
-              >
-                {cloud.syncing ? (
-                  <Loader2 className="size-4 animate-spin text-violet-400" />
-                ) : (
-                  <Cloud className={cn('size-4', cloud.ready ? 'text-violet-400' : 'text-zinc-500')} />
-                )}
-                <span className={cn('absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-page', syncedDotColor)} />
-              </button>
-            )}
+            {!isWideShell ? <GlobalQuickControls /> : <CloudSyncButton compact />}
           </div>
 
           <div className="mt-4">
@@ -151,7 +85,6 @@ export default function Home() {
           </Link>
         </section>
 
-        {/* Columna derecha / inferior: Partidas en curso con Esqueleto que revela */}
         <section className={cn(isWide && 'col-span-7')}>
           <div className="mb-3.5 flex items-center justify-between">
             <h2 className="text-xl font-extrabold tracking-tight text-zinc-50">Partidas en curso</h2>
@@ -222,7 +155,11 @@ export default function Home() {
             <h1 className="mt-0.5 text-4xl font-extrabold tracking-[-0.025em] text-zinc-50 sm:text-5xl">Fun Party</h1>
           </div>
         </div>
-        <div className="mt-1">{topControls}</div>
+        {!isWideShell && (
+          <div className="mt-1">
+            <GlobalQuickControls />
+          </div>
+        )}
       </header>
 
       <p className="mb-5 max-w-md text-sm leading-relaxed text-zinc-400">

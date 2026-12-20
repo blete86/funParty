@@ -1,6 +1,7 @@
 import { ArrowLeft, Pause, Play, Plus, RotateCcw, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { CloudSyncButton } from '../components/AppShell';
 import { Dialog } from '../components/ui/Dialog';
 import { haptic, playTimerBeep } from '../lib/sound';
 import { unlockAudioOutput } from '../lib/speech';
@@ -193,6 +194,7 @@ export default function TimerPage() {
         </div>
 
         <div className="flex items-center gap-1.5">
+          <CloudSyncButton compact />
           <button
             type="button"
             onClick={() => addExtraSeconds(15)}
