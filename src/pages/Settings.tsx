@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AiSettings } from '../components/AiSettings';
+import { VoiceSettings } from '../components/VoiceSettings';
 import { PageHeader } from '../components/AppShell';
 import { CloudSyncSettings } from '../components/CloudSyncSettings';
 import { GamesManager } from '../components/GamesManager';
@@ -281,7 +282,7 @@ export default function Settings() {
       {tab === 'juegos' && <GamesManager />}
       {tab === 'ia' && <AiSettings />}
       {tab === 'nube' && <CloudSyncSettings />}
-      {tab === 'voz' && <VoiceTab />}
+      {tab === 'voz' && <VoiceSettings />}
       {tab === 'partidas' && <MatchesTab />}
     </div>
   );

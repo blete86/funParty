@@ -48,6 +48,10 @@ export interface Api {
     reset: () => Promise<Stats>;
     undoReset: () => Promise<Stats>;
   };
+  settings: {
+    get: (key: string) => Promise<string | null>;
+    set: (key: string, value: string | null) => Promise<void>;
+  };
 }
 
 export const LOCAL_MODE = true;
@@ -95,6 +99,10 @@ export let api: Api = {
     get: async () => uninitialized(),
     reset: async () => uninitialized(),
     undoReset: async () => uninitialized(),
+  },
+  settings: {
+    get: async () => null,
+    set: async () => uninitialized(),
   },
 };
 

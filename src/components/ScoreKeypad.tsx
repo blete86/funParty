@@ -175,9 +175,19 @@ export function ScoreKeypad({
     <div className="card space-y-3 p-3.5">
       {header}
       <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => !busy && onSubmit(0)}
+          title={`Anotar 0 ${s.entry_label} directamente a ${target.name}`}
+          className="h-8 rounded-full border border-violet-500/40 bg-violet-500/15 px-3 font-mono text-xs font-bold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
+        >
+          0
+        </button>
         {quickSteps(s).map((n) => (
           <button
             key={n}
+            type="button"
             onClick={() => add(n)}
             className="h-8 rounded-full border border-line px-3 font-mono text-xs text-zinc-300 hover:bg-surface-2"
           >
@@ -185,6 +195,7 @@ export function ScoreKeypad({
           </button>
         ))}
         <button
+          type="button"
           onClick={() => (setRaw(''), setNegative(false))}
           className="h-8 rounded-full border border-line px-3 text-xs text-zinc-300 hover:bg-surface-2"
         >

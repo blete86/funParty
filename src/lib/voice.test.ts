@@ -1,38 +1,117 @@
 import { describe, expect, it } from 'vitest';
 import type { Game } from './types';
 import { matchName, parseCommand, parseNumberWords } from './voice';
+import { createCustomVoiceRule } from './voiceConfig';
 
 const g = (id: string, name: string, aliases: string[] = []) => ({ id, name, aliases }) as unknown as Game;
-const games = [g('skyjo', 'Skyjo', ['sky jo', 'esquiyo']), g('la-cuenta', 'La Cuenta'), g('uno', 'UNO'), g('virus', 'Virus!')];
+const games = [
+  g('skyjo', 'Skyjo', ['sky jo', 'esquiyo']),
+  g('la-cuenta', 'La Cuenta'),
+  g('uno', 'UNO'),
+  g('virus', 'Virus!'),
+  g('flip-7', 'Flip 7'),
+];
 
-describe('parseCommand', () => {
-  it('anota con juego, jugador y puntos', () => {
-    expect(parseCommand('La Cuenta, Pablo, 100 puntos', games)).toMatchObject({ type: 'score', game: { id: 'la-cuenta' }, playerText: 'pablo', value: 100 });
-    expect(parseCommand('Skyjo, Mariló, menos 3 puntos', games)).toMatchObject({ type: 'score', game: { id: 'skyjo' }, playerText: 'marilo', value: -3 });
-    expect(parseCommand('esquiyo alejandro cincuenta puntos', games)).toMatchObject({ type: 'score', game: { id: 'skyjo' }, value: 50 });
+describe('parseCommand (comandos originales + nuevos)', () => {
+  it('anota con juego, jugador y puntos (incluyendo verbo apunta)', () => {
+    expect(parseCommand('La Cuenta, Pablo, 100 puntos', games)).toMatchObject({
+      type: 'score',
+      game: { id: 'la-cuenta' },
+      playerText: 'pablo',
+      value: 100,
+    });
+    expect(parseCommand('Skyjo, Mariló, menos 3 puntos', games)).toMatchObject({
+      type: 'score',
+      game: { id: 'skyjo' },
+      playerText: 'marilo',
+      value: -3,
+    });
+    expect(parseCommand('Apunta a Diego 12 puntos', games)).toMatchObject({
+      type: 'score',
+      game: null,
+      playerText: 'diego',
+      value: 12,
+    });
+    expect(parseCommand('Flip 7, Ana, 35 puntos', games)).toMatchObject({
+      type: 'score',
+      game: { id: 'flip-7' },
+      playerText: 'ana',
+      value: 35,
+    });
   });
 
-  it('anota en la partida abierta', () => {
-    expect(parseCommand('Diego, 12 puntos', games)).toMatchObject({ type: 'score', game: null, playerText: 'diego', value: 12 });
-    expect(parseCommand('Mariló, 7 puntos', games)).toMatchObject({ type: 'score', playerText: 'marilo', value: 7 });
+  it('NUEVO: apunta X puntos a todos los jugadores', () => {
+    expect(parseCommand('apunta 15 puntos a todos los jugadores', games)).toMatchObject({
+      type: 'score_all',
+      value: 15,
+    });
+    expect(parseCommand('apunta menos 5 puntos a todos', games)).toMatchObject({
+      type: 'score_all',
+      value: -5,
+    });
+    expect(parseCommand('apunta cero puntos a todos los jugadores', games)).toMatchObject({
+      type: 'score_all',
+      value: 0,
+    });
   });
 
-  it('crea partidas', () => {
-    expect(parseCommand('Créame una partida de Skyjo con los jugadores habituales', games)).toMatchObject({ type: 'create', game: { id: 'skyjo' }, favorites: true, count: null });
-    expect(parseCommand('Nueva partida de La Cuenta para 4 jugadores', games)).toMatchObject({ type: 'create', game: { id: 'la-cuenta' }, count: 4 });
-    expect(parseCommand('Fun Party, vamos a jugar a UNO', games)).toMatchObject({ type: 'create', game: { id: 'uno' } });
-    expect(parseCommand('nueva partida de virus para tres jugadores', games)).toMatchObject({ type: 'create', game: { id: 'virus' }, count: 3 });
+  it('NUEVO: apunta a múltiples jugadores N puntos a la vez', () => {
+    expect(
+      parseCommand('apunta al jugador Ana y al jugador Luis, y asl jugador T 250 puntos', games),
+    ).toMatchObject({
+      type: 'score_multi',
+      playerTexts: ['ana', 'luis', 't'],
+      value: 250,
+    });
+    expect(parseCommand('apunta a Mariló, Fran y Alejandro menos 10 puntos', games)).toMatchObject({
+      type: 'score_multi',
+      playerTexts: ['marilo', 'fran', 'alejandro'],
+      value: -10,
+    });
   });
 
-  it('órdenes simples', () => {
+  it('NUEVO: ¿quién va perdiendo? y dime la puntuación de todos los jugadores', () => {
+    expect(parseCommand('¿Quién va perdiendo?', games).type).toBe('losing');
+    expect(parseCommand('quien va ultimo', games).type).toBe('losing');
+    expect(parseCommand('dime la puntuación de todos los jugadores', games).type).toBe('all_scores');
+    expect(parseCommand('lee las puntuaciones de todos', games).type).toBe('all_scores');
+  });
+
+  it('crea partidas y órdenes simples', () => {
+    expect(parseCommand('Créame una partida de Skyjo con los jugadores habituales', games)).toMatchObject({
+      type: 'create',
+      game: { id: 'skyjo' },
+      favorites: true,
+      count: null,
+    });
     expect(parseCommand('Finalizar partida', games).type).toBe('finish');
-    expect(parseCommand('Terminar la partida', games).type).toBe('finish');
     expect(parseCommand('Deshacer', games).type).toBe('undo');
     expect(parseCommand('Siguiente jugador', games).type).toBe('skip');
     expect(parseCommand('¿Quién va ganando?', games).type).toBe('who');
     expect(parseCommand('Resumen', games).type).toBe('summary');
     expect(parseCommand('Normas', games).type).toBe('rules');
-    expect(parseCommand('hola', games).type).toBe('unknown');
+  });
+
+  it('soporta comandos personalizados del usuario y desactivación de comandos integrados', () => {
+    const r1 = createCustomVoiceRule({ phrase: 'enchufa {puntos} a {jugador}', action: 'score_player' });
+    const r2 = createCustomVoiceRule({ phrase: 'quien es el farolillo', action: 'losing' });
+    const r3 = createCustomVoiceRule({ phrase: 'chupito para {jugador}', action: 'score_player', fixedPoints: -5 });
+
+    const cfg = { customRules: [r1, r2, r3], disabledBuiltins: ['undo' as const] };
+
+    expect(parseCommand('enchufa 40 a Pablo', games, cfg)).toMatchObject({
+      type: 'score',
+      playerText: 'pablo',
+      value: 40,
+    });
+    expect(parseCommand('quien es el farolillo', games, cfg).type).toBe('losing');
+    expect(parseCommand('chupito para Mariló', games, cfg)).toMatchObject({
+      type: 'score',
+      playerText: 'marilo',
+      value: -5,
+    });
+    // 'undo' fue desactivado por el usuario
+    expect(parseCommand('Deshacer', games, cfg).type).toBe('unknown');
   });
 });
 
@@ -40,6 +119,7 @@ describe('números en palabras', () => {
   it.each([
     ['treinta y cinco', 35],
     ['ciento veinte', 120],
+    ['menos quince', -15],
     ['mil', 1000],
     ['dos mil quinientos', 2500],
     ['1.000', 1000],

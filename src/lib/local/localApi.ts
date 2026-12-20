@@ -74,6 +74,14 @@ export async function createLocalApi(): Promise<Api & { backup: Backup; repo: Lo
       reset: () => run<Stats>(() => svc.stats.reset()),
       undoReset: () => run<Stats>(() => svc.stats.undoReset()),
     },
+    settings: {
+      get: (key) => Promise.resolve(repo.getSetting(key)),
+      set: async (key, value) => {
+        if (value === null) repo.deleteSetting(key);
+        else repo.setSetting(key, value);
+        await repo.flush();
+      },
+    },
   };
 }
 
