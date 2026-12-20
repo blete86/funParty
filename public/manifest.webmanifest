@@ -1,14 +1,14 @@
 {
-  "name": "Fun Party · Marcador de juegos de cartas",
+  "name": "Fun Party · Puntuaciones de Juegos",
   "short_name": "Fun Party",
-  "description": "Marcador 100 % local en IndexedDB con comandos de voz, estadísticas, Multi-IA y sincronización cifrada PC ↔ Móvil.",
+  "description": "Reúnete con amigos y familia, coge tus juegos favoritos y comienza la diversión...",
   "lang": "es",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#090A10",
-  "theme_color": "#090A10",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
   "categories": [
     "games",
     "utilities",
@@ -25,13 +25,13 @@
       "src": "./pwa-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "./pwa-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

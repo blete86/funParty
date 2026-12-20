@@ -1,25 +1,37 @@
-import { ArrowLeft, ArrowRight, ImagePlus, Link2, Loader2, Search, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Globe, ImagePlus, Loader2, Search, Star, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { keys, useInvalidate } from '../hooks/queries';
 import { api } from '../lib/api';
-import { extractBggId, fetchBggDetails, fetchBggGallery, searchBggGames } from '../lib/bgg';
+import {
+  extractBggId,
+  extractImagesFromAnyWebUrl,
+  fetchBggGallery,
+  isDirectImageUrl,
+  searchOpenWebGameImages,
+} from '../lib/bgg';
 import type { Game } from '../lib/types';
 import { cn, imageFileToDataUrl } from '../lib/utils';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 
+/**
+ * Gestor universal de imágenes de un juego:
+ * 1) Subir fotos desde el móvil/PC.
+ * 2) Buscador e importador universal: acepta CUALQUIER URL (imagen directa .jpg/.png, enlace de BoardGameGeek,
+ *    Zacatrus, Amazon, Devir, web del fabricante...) o un texto/nombre para buscar fotos automáticamente en BGG + Web.
+ * 3) Reordenar con ◀ ▶, marcar portada principal con ★ y borrar con 🗑️.
+ */
 export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolean; onClose: () => void }) {
-  const defaultBggInput = game.bgg_id
+  const defaultQuery = game.bgg_id
     ? `https://boardgamegeek.com/boardgame/${game.bgg_id}`
-    : game.rules_url?.includes('boardgamegeek.com')
+    : game.rules_url && /^https?:\/\//i.test(game.rules_url)
       ? game.rules_url
-      : '';
+      : game.name;
 
-  const [url, setUrl] = useState('');
-  const [bgg, setBgg] = useState(defaultBggInput);
+  const [queryOrUrl, setQueryOrUrl] = useState(defaultQuery);
   const [resolvedBggId, setResolvedBggId] = useState<number | null>(game.bgg_id ?? null);
-  const [bggCandidates, setBggCandidates] = useState<string[]>([]);
+  const [candidates, setCandidates] = useState<string[]>([]);
   const [galleryPage, setGalleryPage] = useState(1);
   const [brokenSet, setBrokenSet] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -28,19 +40,19 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
 
   useEffect(() => {
     if (open) {
-      setBgg(
+      setQueryOrUrl(
         game.bgg_id
           ? `https://boardgamegeek.com/boardgame/${game.bgg_id}`
-          : game.rules_url?.includes('boardgamegeek.com')
+          : game.rules_url && /^https?:\/\//i.test(game.rules_url)
             ? game.rules_url
-            : '',
+            : game.name,
       );
       setResolvedBggId(game.bgg_id ?? null);
-      setBggCandidates([]);
+      setCandidates([]);
       setGalleryPage(1);
       setBrokenSet(new Set());
     }
-  }, [open, game.id, game.bgg_id, game.rules_url]);
+  }, [open, game.id, game.bgg_id, game.rules_url, game.name]);
 
   async function save(images: string[], image_url: string | null, extra?: Partial<Game>) {
     await api.games.update(game.id, { images, image_url, ...(extra ?? {}) });
@@ -48,7 +60,7 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
   }
 
   const add = async (src: string) => {
-    if (game.images.includes(src)) return toast.message('Esa imagen ya está en la galería');
+    if (game.images.includes(src)) return toast.message('Esa imagen ya está en la ficha');
     const nextImages = [...game.images, src];
     await save(nextImages, game.image_url ?? src);
     toast.success('Imagen añadida a la ficha');
@@ -72,7 +84,7 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
         if (!next.includes(dataUrl)) next.push(dataUrl);
       }
       await save(next, game.image_url ?? next[0] ?? null);
-      toast.success('Foto añadida');
+      toast.success('Foto guardada en la ficha');
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -81,69 +93,72 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
     }
   }
 
-  async function addUrl() {
-    const u = url.trim();
-    if (!/^https?:\/\//i.test(u)) return toast.error('Pega un enlace que empiece por https://');
-    // Si el usuario pegó una URL de página de BGG arriba por error, redirigirla al buscador de BGG
-    if (/boardgamegeek\.com\/boardgame\//i.test(u)) {
-      setBgg(u);
-      setUrl('');
-      await searchOnBgg(1, u);
-      return;
-    }
-    await add(u);
-    setUrl('');
-  }
-
-  async function searchOnBgg(nextPage = 1, explicitInput?: string) {
-    const raw = (explicitInput ?? bgg).trim();
+  async function handleUniversalSearch(nextPage = 1) {
+    const raw = queryOrUrl.trim() || game.name;
     setBusy(true);
     try {
-      let id = extractBggId(raw) ?? (nextPage > 1 ? resolvedBggId : null) ?? (!raw ? game.bgg_id : null);
-
-      // Si escribió el nombre del juego o dejó vacío el campo, buscamos por nombre en BGG
-      if (!id) {
-        const query = raw || game.name;
-        const hits = await searchBggGames(query);
-        if (!hits.length) {
-          toast.error(`No se encontró «${query}» en BoardGameGeek.`);
-          return;
-        }
-        id = hits[0].id;
-        setBgg(`https://boardgamegeek.com/boardgame/${id}`);
-      }
-
-      setResolvedBggId(id);
-
-      if (nextPage === 1) {
-        const det = await fetchBggDetails(id);
-        const imgs = det?.images ?? (await fetchBggGallery(id, 1));
-        if (!imgs.length) {
-          toast.error('No se pudieron extraer imágenes de ese enlace de BoardGameGeek.');
-          return;
-        }
-        setBggCandidates(imgs);
-        setGalleryPage(1);
-
-        // Si el juego aún no tenía ninguna imagen válida, le ponemos la portada oficial automáticamente
-        if (game.images.length === 0) {
-          const initial = imgs.slice(0, 4);
-          await save(initial, initial[0] ?? null, { bgg_id: id });
-          toast.success(`Portada y ${initial.length} imágenes importadas de BoardGameGeek`);
-        } else {
-          if (game.bgg_id !== id) await api.games.update(game.id, { bgg_id: id });
-          toast.success(`${imgs.length} imágenes encontradas en BGG. Toca las que quieras añadir.`);
-        }
-      } else {
-        const more = await fetchBggGallery(id, nextPage);
+      // Caso 1: Paginación adicional de BGG
+      if (nextPage > 1 && resolvedBggId) {
+        const more = await fetchBggGallery(resolvedBggId, nextPage);
         setGalleryPage(nextPage);
         if (more.length) {
-          setBggCandidates((prev) => Array.from(new Set([...prev, ...more])));
-          toast.success(`Cargadas ${more.length} imágenes adicionales`);
+          setCandidates((prev) => Array.from(new Set([...prev, ...more])));
+          toast.success(`Cargadas ${more.length} imágenes más`);
         } else {
-          toast.message('No hay más páginas de imágenes para este juego');
+          toast.message('No hay más páginas en esta galería');
         }
+        return;
       }
+
+      // Caso 2: Es una URL directa a un archivo de imagen (.jpg, .png, .webp...)
+      if (isDirectImageUrl(raw)) {
+        await add(raw);
+        setQueryOrUrl('');
+        return;
+      }
+
+      // Caso 3: Es una URL de página web (BoardGameGeek, Zacatrus, Amazon, Devir, editorial, blog...)
+      if (/^https?:\/\//i.test(raw)) {
+        const maybeBgg = /boardgamegeek\.com|geekdo\.com/i.test(raw) ? extractBggId(raw) : null;
+        if (maybeBgg) setResolvedBggId(maybeBgg);
+        else setResolvedBggId(null);
+
+        let extracted = await extractImagesFromAnyWebUrl(raw);
+        // Si la URL estaba bloqueada por anti-bot y no devolvió nada, buscamos automáticamente por el nombre del juego como respaldo!
+        if (!extracted.length) {
+          extracted = await searchOpenWebGameImages(game.name);
+          if (extracted.length) {
+            toast.message(`La URL bloqueó el acceso directo, pero encontramos ${extracted.length} imágenes buscando «${game.name}».`);
+          }
+        }
+
+        if (!extracted.length) {
+          toast.error('No se encontraron imágenes en esa dirección. Prueba escribiendo solo el nombre del juego.');
+          return;
+        }
+
+        setCandidates(extracted);
+        setGalleryPage(1);
+        if (game.images.length === 0) {
+          const initial = extracted.slice(0, 3);
+          await save(initial, initial[0] ?? null, maybeBgg ? { bgg_id: maybeBgg } : undefined);
+          toast.success(`Portada e imágenes importadas (${extracted.length} encontradas)`);
+        } else {
+          toast.success(`${extracted.length} imágenes encontradas. Toca las que quieras añadir.`);
+        }
+        return;
+      }
+
+      // Caso 4: Es un nombre o texto libre -> Búsqueda combinada BGG + Wikipedia + Wikimedia Commons
+      setResolvedBggId(null);
+      const webImgs = await searchOpenWebGameImages(raw);
+      if (!webImgs.length) {
+        toast.error(`No se encontraron imágenes para «${raw}». Prueba pegando el enlace directo de una imagen.`);
+        return;
+      }
+      setCandidates(webImgs);
+      setGalleryPage(1);
+      toast.success(`${webImgs.length} imágenes encontradas para «${raw}». Toca para añadir.`);
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -163,10 +178,10 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
       open={open}
       onClose={onClose}
       title={`Imágenes de ${game.name}`}
-      description="★ = portada principal · Usa ◀ ▶ para cambiar el orden en que aparecen en la ficha."
+      description="★ = portada principal · Usa ◀ ▶ para ordenar las fotos de la ficha."
       className="max-w-md"
     >
-      <div className="space-y-3 pt-2">
+      <div className="space-y-3.5 pt-2">
         {game.images.length > 0 && (
           <div className="grid grid-cols-3 gap-2">
             {game.images.map((src, idx) => {
@@ -176,16 +191,16 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                 <div
                   key={`${idx}-${src.slice(0, 80)}`}
                   className={cn(
-                    'relative aspect-square overflow-hidden rounded-xl border-2 bg-surface-2',
+                    'relative aspect-square overflow-hidden rounded-2xl border-2 bg-surface-2',
                     isCover ? 'border-violet-500' : isBroken ? 'border-rose-500/60' : 'border-line',
                   )}
                 >
-                  <span className="absolute top-1 left-1 z-10 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-200">
+                  <span className="absolute top-1 left-1 z-10 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
                     #{idx + 1}
                   </span>
 
                   {isBroken ? (
-                    <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center text-[10px] text-rose-300">
+                    <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center text-[10px] text-rose-400">
                       Enlace roto
                     </div>
                   ) : (
@@ -194,11 +209,10 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                       alt=""
                       referrerPolicy="no-referrer"
                       onError={() => setBrokenSet((prev) => new Set(prev).add(src))}
-                      className="h-full w-full object-contain p-1"
+                      className="h-full w-full object-cover"
                     />
                   )}
 
-                  {/* Controles superiores derecha: portada ★ y borrar 🗑️ */}
                   <div className="absolute top-1 right-1 z-10 flex gap-1">
                     <button
                       type="button"
@@ -220,7 +234,6 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                     </button>
                   </div>
 
-                  {/* Controles inferiores: mover orden ◀ ▶ */}
                   {game.images.length > 1 && (
                     <div className="absolute inset-x-1 bottom-1 z-10 flex justify-between">
                       <button
@@ -229,7 +242,7 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                         title="Mover antes"
                         aria-label="Mover a la izquierda"
                         onClick={() => void moveImage(idx, -1)}
-                        className="rounded-md bg-black/75 p-1 text-zinc-100 hover:bg-black disabled:opacity-25"
+                        className="rounded-md bg-black/75 p-1 text-white hover:bg-black disabled:opacity-25"
                       >
                         <ArrowLeft className="size-3.5" />
                       </button>
@@ -239,7 +252,7 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                         title="Mover después"
                         aria-label="Mover a la derecha"
                         onClick={() => void moveImage(idx, 1)}
-                        className="rounded-md bg-black/75 p-1 text-zinc-100 hover:bg-black disabled:opacity-25"
+                        className="rounded-md bg-black/75 p-1 text-white hover:bg-black disabled:opacity-25"
                       >
                         <ArrowRight className="size-3.5" />
                       </button>
@@ -251,59 +264,87 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
           </div>
         )}
 
-        <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void onFiles(e.target.files)} />
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => void onFiles(e.target.files)}
+        />
         <Button className="h-11 w-full" onClick={() => fileRef.current?.click()} disabled={busy}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />} Subir foto desde dispositivo
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />} Subir foto desde el dispositivo
         </Button>
 
-        <div className="flex gap-2">
-          <input
-            className="field h-11 flex-1 text-sm"
-            placeholder="Pegar enlace directo de imagen (https://...jpg)"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-          />
-          <Button variant="outline" size="icon" aria-label="Añadir enlace" onClick={() => void addUrl()}>
-            <Link2 className="size-4" />
-          </Button>
-        </div>
-
-        <div className="space-y-2.5 rounded-2xl border border-line bg-surface-2/30 p-3">
-          <p className="text-xs font-semibold text-zinc-300">
-            Buscar galería oficial en BoardGameGeek (pega la URL del juego o déjalo vacío para buscar «{game.name}»)
-          </p>
-          <div className="flex gap-2">
-            <input
-              className="field h-10 flex-1 text-xs"
-              placeholder="https://boardgamegeek.com/boardgame/341164/exploding-minions"
-              value={bgg}
-              onChange={(e) => setBgg(e.target.value)}
-            />
-            <Button variant="secondary" className="h-10 shrink-0" onClick={() => void searchOnBgg(1)} disabled={busy}>
-              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Search className="size-3.5" />} Buscar
-            </Button>
+        {/* Buscador e importador unificado (URL de cualquier web, BGG, enlace .jpg/.png o nombre del juego) */}
+        <div className="space-y-2.5 rounded-2xl border border-line bg-surface-2/40 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold text-zinc-200">
+              Buscar imágenes por URL (BGG, tienda, enlace .jpg) o por nombre
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setQueryOrUrl(game.name);
+                setTimeout(() => void handleUniversalSearch(1), 10);
+              }}
+              className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-violet-400 hover:underline"
+            >
+              <Globe className="size-3" /> Buscar «{game.name}»
+            </button>
           </div>
 
-          {bggCandidates.length > 0 && (
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleUniversalSearch(1);
+            }}
+          >
+            <input
+              className="field h-10 flex-1 text-xs"
+              placeholder="Pega cualquier URL (BGG, Amazon, Zacatrus, .jpg...) o escribe el nombre"
+              value={queryOrUrl}
+              onChange={(e) => setQueryOrUrl(e.target.value)}
+            />
+            <Button type="submit" variant="secondary" className="h-10 shrink-0" disabled={busy}>
+              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Search className="size-3.5" />} Buscar
+            </Button>
+          </form>
+
+          {candidates.length > 0 && (
             <>
               <p className="text-[11px] text-zinc-400">
-                Toca cualquier imagen de abajo para añadirla a la ficha ({bggCandidates.length} disponibles):
+                Toca cualquier imagen encontrada para añadirla ({candidates.length} disponibles):
               </p>
               <div className="grid max-h-60 grid-cols-3 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-4">
-                {bggCandidates.map((cand) => {
+                {candidates.map((cand) => {
                   const added = game.images.includes(cand);
                   return (
                     <button
                       key={cand}
                       type="button"
                       onClick={() => void add(cand)}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLButtonElement).style.display = 'none';
+                      }}
                       className={cn(
-                        'relative aspect-square overflow-hidden rounded-xl border-2 bg-black/40 transition-transform active:scale-95',
+                        'relative aspect-square overflow-hidden rounded-xl border-2 bg-surface transition-transform active:scale-95',
                         added ? 'border-emerald-500 opacity-55' : 'border-line hover:border-violet-400',
                       )}
-                      title={added ? 'Ya añadida a la ficha' : 'Toca para añadir esta imagen'}
+                      title={added ? 'Ya añadida' : 'Toca para añadir'}
                     >
-                      <img src={cand} alt="" referrerPolicy="no-referrer" className="h-full w-full object-contain p-0.5" />
+                      <img
+                        src={cand}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const btn = e.currentTarget.closest('button');
+                          if (btn) btn.style.display = 'none';
+                        }}
+                        className="h-full w-full object-cover"
+                      />
                       {added && (
                         <span className="absolute right-1 bottom-1 rounded bg-emerald-600 px-1 text-[9px] font-bold text-white">
                           ✓
@@ -313,15 +354,17 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                   );
                 })}
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => void searchOnBgg(galleryPage + 1)}
-                disabled={busy}
-              >
-                Cargar más imágenes de BGG (pág. {galleryPage + 1})
-              </Button>
+              {resolvedBggId && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => void handleUniversalSearch(galleryPage + 1)}
+                  disabled={busy}
+                >
+                  Cargar más imágenes de BGG (pág. {galleryPage + 1})
+                </Button>
+              )}
             </>
           )}
         </div>

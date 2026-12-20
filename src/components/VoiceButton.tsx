@@ -17,6 +17,7 @@ import {
 } from '../lib/speech';
 import type { Game, Match, MatchPlayer, Player } from '../lib/types';
 import { DICE_FACE_BY_KEY } from '../engine/dice';
+import { useAppearance } from '../lib/themes';
 import { TV_VOICE_TRIGGER_EVENT } from '../lib/tvRemote';
 import { cn, fmt, joinNames } from '../lib/utils';
 import { matchName, parseCommand } from '../lib/voice';
@@ -145,6 +146,8 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
   const navigate = useNavigate();
   const location = useLocation();
   const supported = isSpeechRecognitionSupported();
+  const { designSystem } = useAppearance();
+  const isPrisma = designSystem === 'prisma';
 
   const routeMatchId = location.pathname.match(/^\/partida\/([^/]+)/)?.[1] ?? null;
 
@@ -663,8 +666,16 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
         aria-label="Comando de voz (o pulsa el botón de micro del mando TV)"
         title="Comando de voz (también con el botón de micrófono / F2 del mando de TV)"
         onClick={openModalAndListen}
+        style={
+          isPrisma
+            ? {
+                background:
+                  'linear-gradient(135deg, var(--color-violet-600) 0%, color-mix(in srgb, var(--color-violet-500) 50%, var(--color-secondary-500)) 100%)',
+              }
+            : undefined
+        }
         className={cn(
-          'fixed right-4 z-50 flex size-15 items-center justify-center rounded-full bg-violet-600 text-white shadow-[0_10px_36px_-6px_var(--color-violet-500)] ring-2 ring-white/20 transition-all duration-150 hover:bg-violet-500 active:scale-90 sm:size-16',
+          'fixed right-4 z-[60] flex size-15 items-center justify-center rounded-full bg-violet-600 text-white shadow-[0_12px_38px_-6px_var(--color-violet-500)] ring-2 ring-white/25 transition-all duration-150 hover:scale-105 hover:bg-violet-500 active:scale-90 sm:size-16',
           sideRailActive ? 'bottom-5 right-5' : 'bottom-[88px]',
         )}
       >

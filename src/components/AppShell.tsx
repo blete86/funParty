@@ -1,4 +1,5 @@
 import { BarChart3, Home, Library, Monitor, Moon, PlusCircle, RotateCw, Settings, Smartphone, Sun, Tablet, Timer } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { applyLayoutModeOrientation, useDisplayPrefs, type LayoutMode } from '../lib/displayPrefs';
@@ -74,6 +75,7 @@ export function AppShell() {
   useTvRemoteNavigation();
   const { layoutMode } = useDisplayPrefs();
   const { designSystem } = useAppearance();
+  const isPrisma = designSystem === 'prisma';
   const isNova = designSystem === 'nova';
   const forcedWide = layoutMode === 'tablet' || layoutMode === 'tv';
   const isTv = layoutMode === 'tv';
@@ -95,17 +97,18 @@ export function AppShell() {
   }, []);
 
   const isPortraitSmall = viewport.h > viewport.w && viewport.w < 820;
-  // En Nova también aprovechamos automáticamente el modo barra lateral si el móvil o tablet está girado en horizontal (evitando solapamientos en pantallas bajas apaisadas)
-  const autoLandscapeRail = isNova && viewport.w >= 720 && viewport.w > viewport.h;
-  const useSideRail = forcedWide || autoLandscapeRail;
+  const isLandscapeViewport = viewport.w >= 700 && viewport.w > viewport.h;
+  const useWideLayout = forcedWide || ((isNova || isPrisma) && isLandscapeViewport);
 
   return (
     <div className={cn('min-h-dvh bg-page text-zinc-100', isTv && 'text-[108%]')}>
+      {/* Fondo ambiental: malla Aurora tricolor en Prisma, doble elipse en Nova/Clásico */}
       <div
         className="pointer-events-none fixed inset-0"
         style={{
-          background:
-            'radial-gradient(ellipse at top left, var(--theme-glow-1), transparent 55%), radial-gradient(ellipse at bottom right, var(--theme-glow-2), transparent 50%)',
+          background: isPrisma
+            ? 'radial-gradient(circle at 12% 10%, var(--theme-glow-1), transparent 46%), radial-gradient(circle at 88% 18%, var(--theme-glow-2), transparent 44%), radial-gradient(circle at 52% 92%, var(--theme-glow-3), transparent 50%)'
+            : 'radial-gradient(ellipse at top left, var(--theme-glow-1), transparent 55%), radial-gradient(ellipse at bottom right, var(--theme-glow-2), transparent 50%)',
         }}
       />
 
@@ -126,7 +129,74 @@ export function AppShell() {
         </div>
       )}
 
-      {useSideRail ? (
+      {/* ARQUITECTURA 1: PRISMA AURORA EN HORIZONTAL / TABLET / TV -> Barra Superior Flotante de Cristal (Top Command Deck) */}
+      {isPrisma && useWideLayout ? (
+        <div className="relative z-10 flex min-h-dvh flex-col">
+          <header className="sticky top-0 z-40 px-4 pt-3 sm:px-8">
+            <div
+              className={cn(
+                'mx-auto flex items-center justify-between gap-3 rounded-[24px] border border-line-strong/70 bg-[var(--color-nav)]/85 px-4 py-2 shadow-[0_14px_38px_-14px_rgba(0,0,0,0.55)] backdrop-blur-2xl',
+                isTv ? 'max-w-[1640px] py-2.5' : 'max-w-6xl',
+              )}
+            >
+              <NavLink to="/" className="flex shrink-0 items-center gap-2.5">
+                <BrandLogo size={isTv ? 'md' : 'sm'} />
+                <span className="hidden text-base font-black tracking-tight text-zinc-50 sm:inline">Fun Party</span>
+              </NavLink>
+
+              <nav className="no-scrollbar flex items-center gap-1 overflow-x-auto py-0.5">
+                {NAV.map(({ to, label, icon: Icon, end }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={end}
+                    className={({ isActive }) =>
+                      cn(
+                        'relative flex shrink-0 items-center gap-2 rounded-2xl px-3.5 py-2 text-xs font-extrabold transition-colors',
+                        isTv && 'px-4 py-2.5 text-sm',
+                        isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-100',
+                      )
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        {isActive && (
+                          <motion.span
+                            layoutId="prisma-top-nav-pill"
+                            transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                            className="pointer-events-none absolute inset-0 -z-10 rounded-2xl shadow-md"
+                            style={{
+                              background:
+                                'linear-gradient(135deg, var(--color-violet-600), color-mix(in srgb, var(--color-violet-500) 60%, var(--color-secondary-500)))',
+                            }}
+                          />
+                        )}
+                        <Icon className="size-4 shrink-0" />
+                        <span>{label}</span>
+                      </>
+                    )}
+                  </NavLink>
+                ))}
+              </nav>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <QuickSchemeButton compact />
+                <LayoutModeButton />
+              </div>
+            </div>
+          </header>
+
+          <main
+            className={cn(
+              'mx-auto w-full min-w-0 flex-1 px-5 pt-5 pb-28 sm:px-8',
+              isTv ? 'max-w-[1640px] pt-7' : 'max-w-6xl',
+            )}
+          >
+            <Outlet />
+          </main>
+        </div>
+      ) : useWideLayout ? (
+        /* ARQUITECTURA 2: NOVA / CLÁSICO EN HORIZONTAL -> Barra Lateral Izquierda */
         <div className="relative z-10 flex min-h-dvh">
           <aside
             className={cn(
@@ -176,6 +246,7 @@ export function AppShell() {
           </main>
         </div>
       ) : (
+        /* ARQUITECTURA VERTICAL MÓVIL (con isla cápsula animada en Prisma) */
         <>
           <main className="relative z-10 mx-auto w-full max-w-2xl px-4 pt-4 pb-40">
             <Outlet />
@@ -183,16 +254,17 @@ export function AppShell() {
           <nav
             className={cn(
               'safe-bottom fixed inset-x-0 bottom-0 z-40 backdrop-blur-xl',
-              isNova
-                ? 'px-3 pb-2'
-                : 'border-t border-line bg-[var(--color-nav)]/88',
+              isPrisma || isNova ? 'px-3 pb-2.5' : 'border-t border-line bg-[var(--color-nav)]/88',
             )}
           >
             <div
               className={cn(
                 'mx-auto flex max-w-2xl',
-                isNova &&
-                  'rounded-[22px] border border-line-strong/80 bg-[var(--color-nav)]/92 p-1 shadow-[0_12px_34px_-8px_rgba(0,0,0,0.45)]',
+                isPrisma
+                  ? 'rounded-full border border-line-strong/80 bg-[var(--color-nav)]/90 p-1.5 shadow-[0_16px_42px_-8px_rgba(0,0,0,0.6)] backdrop-blur-2xl'
+                  : isNova
+                    ? 'rounded-[22px] border border-line-strong/80 bg-[var(--color-nav)]/92 p-1 shadow-[0_12px_34px_-8px_rgba(0,0,0,0.45)]'
+                    : '',
               )}
             >
               {NAV.map(({ to, label, icon: Icon, end }) => (
@@ -202,11 +274,15 @@ export function AppShell() {
                   end={end}
                   className={({ isActive }) =>
                     cn(
-                      'flex flex-1 flex-col items-center justify-center gap-0.5 font-bold transition-all',
-                      isNova ? 'h-[56px] rounded-2xl text-[10.5px]' : 'h-[60px] text-[10.5px]',
+                      'relative flex flex-1 flex-col items-center justify-center gap-0.5 font-bold transition-colors',
+                      isPrisma
+                        ? 'h-[52px] rounded-full text-[10px]'
+                        : isNova
+                          ? 'h-[56px] rounded-2xl text-[10.5px]'
+                          : 'h-[60px] text-[10.5px]',
                       isActive
-                        ? isNova
-                          ? 'bg-violet-600 text-white shadow-sm'
+                        ? isPrisma || isNova
+                          ? 'text-white'
                           : 'text-violet-300'
                         : 'text-zinc-400 hover:text-zinc-100',
                     )
@@ -214,15 +290,29 @@ export function AppShell() {
                 >
                   {({ isActive }) => (
                     <>
+                      {isActive && isPrisma && (
+                        <motion.span
+                          layoutId="prisma-mobile-nav-pill"
+                          transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                          className="pointer-events-none absolute inset-0 -z-10 rounded-full shadow-md"
+                          style={{
+                            background:
+                              'linear-gradient(135deg, var(--color-violet-600), color-mix(in srgb, var(--color-violet-500) 60%, var(--color-secondary-500)))',
+                          }}
+                        />
+                      )}
+                      {isActive && isNova && (
+                        <span className="pointer-events-none absolute inset-0 -z-10 rounded-2xl bg-violet-600 shadow-sm" />
+                      )}
                       <span
                         className={cn(
-                          'flex h-6 w-9 items-center justify-center rounded-xl',
-                          !isNova && isActive && 'bg-violet-500/15',
+                          'flex h-5.5 w-8 items-center justify-center rounded-xl',
+                          !isNova && !isPrisma && isActive && 'bg-violet-500/15',
                         )}
                       >
                         <Icon className="size-[18px]" />
                       </span>
-                      {label}
+                      <span>{label}</span>
                     </>
                   )}
                 </NavLink>
@@ -232,7 +322,7 @@ export function AppShell() {
         </>
       )}
 
-      <VoiceButton sideRailActive={useSideRail} />
+      <VoiceButton sideRailActive={useWideLayout} />
     </div>
   );
 }

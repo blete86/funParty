@@ -1,4 +1,5 @@
-import { ArrowLeft, ArrowUpDown, Check, Clock, Eye, EyeOff, Loader2, Pencil, Plus, Search, Sparkles, Users } from 'lucide-react';
+import { ArrowLeft, ArrowUpDown, Check, Clock, Eye, EyeOff, Loader2, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react';
+import { useAppearance } from '../lib/themes';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -374,7 +375,10 @@ export function GamesManager() {
   const { data: games = [], isLoading } = useGames();
   const { data: matches = [] } = useMatches();
   const { layoutMode } = useDisplayPrefs();
+  const { designSystem } = useAppearance();
+  const isPrisma = designSystem === 'prisma';
   const isWide = layoutMode !== 'mobile';
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [q, setQ] = useState('');
   const [durationFilter, setDurationFilter] = useState<'all' | 'short' | 'medium' | 'long'>('all');
@@ -432,17 +436,44 @@ export function GamesManager() {
         <label className="relative flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-zinc-500" />
           <input
-            className="field pl-10"
+            className={cn('field pr-9 pl-10', isPrisma && 'rounded-full')}
             placeholder="Buscar juego, editorial o duración..."
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
+          {q && (
+            <button
+              type="button"
+              aria-label="Limpiar búsqueda"
+              onClick={() => setQ('')}
+              className="absolute top-1/2 right-3 -translate-y-1/2 text-zinc-400 hover:text-zinc-100"
+            >
+              <X className="size-4" />
+            </button>
+          )}
         </label>
-        <Button className="h-12 rounded-2xl" onClick={() => setAdding(true)}>
+        {isPrisma && (
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-label="Desplegar filtros"
+            onClick={() => setFiltersOpen((v) => !v)}
+            className={cn(
+              'flex size-12 shrink-0 items-center justify-center rounded-full border transition-colors',
+              filtersOpen || durationFilter !== 'all' || playersFilter !== 'all' || sortBy !== 'name'
+                ? 'border-violet-500 bg-violet-500/15 text-violet-300'
+                : 'border-line bg-surface text-zinc-300 hover:bg-surface-2',
+            )}
+          >
+            <SlidersHorizontal className="size-4" />
+          </button>
+        )}
+        <Button className={cn('h-12', isPrisma ? 'rounded-full px-5' : 'rounded-2xl')} onClick={() => setAdding(true)}>
           <Plus className="size-4" /> Añadir
         </Button>
       </div>
 
+      {(!isPrisma || filtersOpen || durationFilter !== 'all' || playersFilter !== 'all' || sortBy !== 'name') && (
       <div className="mt-2.5 grid grid-cols-3 gap-1.5">
         <select
           aria-label="Filtrar por duración"
@@ -482,6 +513,7 @@ export function GamesManager() {
           <ArrowUpDown className="pointer-events-none absolute top-1/2 right-2 size-3 -translate-y-1/2 text-zinc-500" />
         </div>
       </div>
+      )}
 
       {(hiddenCount > 0 || showHidden) && (
         <button
@@ -497,8 +529,10 @@ export function GamesManager() {
       )}
 
       {isLoading ? (
-        <div className="mt-10 flex justify-center text-zinc-500">
-          <Loader2 className="size-5 animate-spin" />
+        <div className={cn('mt-4 grid gap-3', isWide ? 'grid-cols-3 lg:grid-cols-4' : 'grid-cols-2')}>
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="skeleton-reveal h-64 rounded-[26px]" />
+          ))}
         </div>
       ) : list.length === 0 ? (
         <p className="mt-8 text-center text-sm text-zinc-500">

@@ -1,21 +1,18 @@
 /**
- * Fun Party — Cloudflare Worker Dedicado v1.3:
+ * Fun Party — Cloudflare Worker Dedicado v1.4:
  *   1. Bóveda Cifrada Zero-Knowledge PC ↔ Móvil en Cloudflare KV (PBKDF2 + AES-256-GCM):
  *      - Binding KV requerido en Settings → Bindings: FUNPARTY_KV
  *      - Variable Secreta requerida en Settings → Variables and Secrets: SYNC_SECRET
- *   2. Puente CORS seguro para IA (NVIDIA NIM, Groq) y BoardGameGeek (api.geekdo.com, boardgamegeek.com).
+ *   2. Puente CORS universal de lectura (GET) para extracción de imágenes desde cualquier URL de juego
+ *      (BoardGameGeek, Amazon, Zacatrus, Devir, Asmodee, editoriales...) y POST seguro para IA (NVIDIA NIM, Groq).
  */
 
 const VAULT_PRIMARY_KEY = "fun_party_vault_v1";
 const VAULT_BACKUP_KEY = "fun_party_vault_v1_prev";
 
-const ALLOWED_PROXY_HOSTS = new Set([
+const ALLOWED_POST_AI_HOSTS = new Set([
   "integrate.api.nvidia.com",
   "api.groq.com",
-  "boardgamegeek.com",
-  "www.boardgamegeek.com",
-  "api.geekdo.com",
-  "geekdo.com",
 ]);
 
 const BROWSER_UA =
@@ -140,7 +137,7 @@ export default {
       return jsonResponse(
         {
           ok: true,
-          service: "fun-party-worker-vault-v1.3",
+          service: "fun-party-worker-vault-v1.4",
           kvBound: Boolean(kv),
           secretConfigured: Boolean(env && env.SYNC_SECRET && String(env.SYNC_SECRET).trim().length >= 6),
           timestamp: new Date().toISOString(),
@@ -159,27 +156,35 @@ export default {
       return jsonResponse({ ok: false, error: "Falta parámetro url válido." }, 400, corsHeaders);
     }
 
-    let hostname = "";
+    let targetUrlObj;
     try {
-      hostname = new URL(target).hostname.toLowerCase();
+      targetUrlObj = new URL(target);
     } catch {
-      hostname = "";
+      return jsonResponse({ ok: false, error: "URL inválida." }, 400, corsHeaders);
     }
-    if (!ALLOWED_PROXY_HOSTS.has(hostname)) {
-      return jsonResponse({ ok: false, error: "Host no autorizado en el proxy de Fun Party." }, 403, corsHeaders);
+    const hostname = targetUrlObj.hostname.toLowerCase();
+
+    // Para POST exigimos host de IA autorizado; para GET permitimos cualquier web pública de juegos/imágenes (bloqueando IPs privadas)
+    if (request.method === "POST" && !ALLOWED_POST_AI_HOSTS.has(hostname)) {
+      return jsonResponse({ ok: false, error: "Host POST no autorizado." }, 403, corsHeaders);
+    }
+    if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.)/.test(hostname)) {
+      return jsonResponse({ ok: false, error: "Host local no permitido." }, 403, corsHeaders);
     }
 
-    const isBgg = hostname.includes("geekdo.com") || hostname.includes("boardgamegeek.com");
+    const isAi = ALLOWED_POST_AI_HOSTS.has(hostname);
     const upstreamHeaders = new Headers();
     const authHeader = request.headers.get("Authorization");
-    if (authHeader && !isBgg) upstreamHeaders.set("Authorization", authHeader);
+    if (authHeader && isAi) upstreamHeaders.set("Authorization", authHeader);
 
     const accept = request.headers.get("Accept");
     upstreamHeaders.set("Accept", accept || "application/json, text/html, */*");
+    upstreamHeaders.set("Accept-Language", "es-ES,es;q=0.95,en;q=0.8");
     upstreamHeaders.set("User-Agent", BROWSER_UA);
-    if (isBgg) {
-      upstreamHeaders.set("Referer", "https://boardgamegeek.com/");
-      upstreamHeaders.set("Origin", "https://boardgamegeek.com");
+
+    if (!isAi) {
+      const refOrigin = hostname.includes("geekdo.com") ? "https://boardgamegeek.com" : targetUrlObj.origin;
+      upstreamHeaders.set("Referer", refOrigin + "/");
     }
 
     const contentType = request.headers.get("Content-Type");

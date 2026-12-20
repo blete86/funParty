@@ -5,16 +5,18 @@
 @theme {
   --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
-  --color-page: #070b14;
-  --color-nav: #0b1120;
-  --theme-glow-1: rgba(34, 211, 238, 0.17);
-  --theme-glow-2: rgba(139, 92, 246, 0.15);
-  --color-surface: #101829;
-  --color-surface-2: #162138;
-  --color-surface-3: #1e2c4a;
-  --color-line: #213252;
-  --color-line-strong: #344f80;
-  --radius-card: 22px;
+  --color-page: #05070e;
+  --color-nav: #0a0e1c;
+  --color-secondary-500: #22d3ee;
+  --theme-glow-1: rgba(168, 85, 247, 0.24);
+  --theme-glow-2: rgba(34, 211, 238, 0.19);
+  --theme-glow-3: rgba(244, 63, 94, 0.13);
+  --color-surface: #0e1324;
+  --color-surface-2: #141c33;
+  --color-surface-3: #1c2644;
+  --color-line: #202d52;
+  --color-line-strong: #384e8a;
+  --radius-card: 26px;
 }
 
 @layer base {
@@ -32,7 +34,7 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     overscroll-behavior-y: none;
-    transition: background-color 180ms ease, color 180ms ease;
+    transition: background-color 220ms ease, color 180ms ease;
   }
   button {
     cursor: pointer;
@@ -54,7 +56,6 @@
     -moz-appearance: textfield;
   }
 
-  /* Anillo de foco de alta visibilidad para mando a distancia de TV y teclado */
   button:focus-visible,
   a:focus-visible,
   input:focus-visible,
@@ -72,15 +73,45 @@
   .eyebrow {
     @apply text-xs font-extrabold tracking-[0.18em] text-violet-400 uppercase;
   }
+  html[data-design='prisma'] .eyebrow {
+    background: linear-gradient(90deg, var(--color-violet-400), var(--color-secondary-500));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    letter-spacing: 0.22em;
+  }
   .card {
     border-radius: var(--radius-card);
-    @apply border border-line bg-surface transition-shadow;
+    @apply border border-line bg-surface transition-all duration-200;
   }
   html[data-design='nova'] .card {
     box-shadow: 0 10px 30px -14px rgba(0, 0, 0, 0.32), inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
   }
   html[data-design='nova'][data-scheme='light'] .card {
     box-shadow: 0 10px 28px -14px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.05);
+  }
+  /* Tarjetas Prisma Aurora: superficie cristalina con degradado diagonal sutil y borde iridiscente */
+  html[data-design='prisma'][data-scheme='dark'] .card {
+    background: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--color-surface) 92%, var(--color-violet-500) 8%) 0%,
+      color-mix(in srgb, var(--color-surface) 96%, var(--color-secondary-500) 4%) 100%
+    );
+    border-color: color-mix(in srgb, var(--color-line-strong) 58%, transparent);
+    box-shadow:
+      0 18px 42px -18px rgba(0, 0, 0, 0.6),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+  }
+  html[data-design='prisma'][data-scheme='light'] .card {
+    background: linear-gradient(
+      145deg,
+      #ffffff 0%,
+      color-mix(in srgb, var(--color-surface-2) 65%, #ffffff 35%) 100%
+    );
+    border-color: color-mix(in srgb, var(--color-line-strong) 65%, transparent);
+    box-shadow:
+      0 14px 34px -14px rgba(15, 23, 42, 0.12),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
   }
   .field {
     @apply h-12 w-full rounded-2xl border border-line bg-surface-2 px-4 text-[15px] text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-violet-500 focus:ring-2 focus:ring-violet-500/30;
@@ -100,9 +131,33 @@
   .safe-bottom {
     padding-bottom: env(safe-area-inset-bottom);
   }
+  /* Esqueleto que revela con barrido luminoso en Prisma */
+  .skeleton-reveal {
+    position: relative;
+    overflow: hidden;
+    background: var(--color-surface-2);
+  }
+  .skeleton-reveal::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--color-violet-400) 18%, transparent),
+      transparent
+    );
+    animation: fp-shimmer 1.6s infinite;
+  }
 }
 
-/* Ajustes automáticos de superficies oscuras fijas cuando el usuario activa Modo Claro */
+@keyframes fp-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
 html[data-scheme='light'] .bg-black\/25,
 html[data-scheme='light'] .bg-black\/30,
 html[data-scheme='light'] .bg-black\/35,

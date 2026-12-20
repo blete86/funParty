@@ -30,9 +30,10 @@ function formatClock(ms: number): { main: string; tenths: string } {
 }
 
 /**
- * Temporizador de mesa 100 % a pantalla completa (adaptado a vertical, horizontal y mando de TV):
- * - Reloj gigante centrado sin solapamientos en ninguna orientación.
- * - Botones compactos de Reiniciar, Pausa/Play y Volver + ajuste rápido de tiempo en modal.
+ * Temporizador de mesa a pantalla completa (móvil vertical, horizontal, tablet y TV):
+ * - Del segundo 15 al 11: amarillo/ámbar de aviso.
+ * - Últimos 10 segundos (10s .. 1s): rojo intenso + parpadeo + sonido "tic" cada segundo (10, 9, 8, 7... 1) y alarma en 0.
+ * - Cuadrícula de tiempos rápidos (15s, 30s, 45s, 1m, 90s, 2m, 3m, 5m) siempre visible en móvil vertical y horizontal.
  */
 export default function TimerPage() {
   const navigate = useNavigate();
@@ -52,6 +53,8 @@ export default function TimerPage() {
   const lastBeepSecRef = useRef<number | null>(null);
 
   function selectDuration(sec: number) {
+    unlockAudioOutput();
+    haptic(12);
     const clean = Math.max(5, Math.min(3600 * 2, Math.round(sec)));
     localStorage.setItem('funparty.timer.sec', String(clean));
     setDurationSec(clean);
@@ -78,7 +81,8 @@ export default function TimerPage() {
       const ms = durationSec * 1000;
       setRemainingMs(ms);
       setFinished(false);
-      lastBeepSecRef.current = null;
+      // Inicializar lastBeepSecRef al segundo inicial para que si empieza en <=10 suene a partir del primer cambio de segundo (9s, 8s...)
+      lastBeepSecRef.current = Math.ceil(ms / 1000);
       endTsRef.current = performance.now() + ms;
       setRunning(true);
       return;
@@ -86,6 +90,7 @@ export default function TimerPage() {
     if (running) {
       setRunning(false);
     } else {
+      lastBeepSecRef.current = Math.ceil(remainingMs / 1000);
       endTsRef.current = performance.now() + remainingMs;
       setRunning(true);
     }
@@ -105,7 +110,10 @@ export default function TimerPage() {
     setFinished(false);
     setRemainingMs((prev) => {
       const next = prev + extra * 1000;
-      if (running) endTsRef.current = performance.now() + next;
+      if (running) {
+        endTsRef.current = performance.now() + next;
+        lastBeepSecRef.current = Math.ceil(next / 1000);
+      }
       return next;
     });
   }
@@ -117,16 +125,15 @@ export default function TimerPage() {
       setRemainingMs(left);
 
       const secCeil = Math.ceil(left / 1000);
-      if (soundOn && secCeil !== lastBeepSecRef.current) {
-        if (secCeil === 10 && durationSec >= 20) {
-          lastBeepSecRef.current = secCeil;
-          playTimerBeep('warn');
-        } else if (secCeil >= 1 && secCeil <= 5) {
-          lastBeepSecRef.current = secCeil;
-          playTimerBeep('urgent');
-        } else if (secCeil === 0) {
-          lastBeepSecRef.current = 0;
-          playTimerBeep('end');
+      if (secCeil !== lastBeepSecRef.current) {
+        lastBeepSecRef.current = secCeil;
+        if (soundOn) {
+          if (secCeil >= 1 && secCeil <= 10) {
+            // Tic sonoro en cada segundo de los últimos 10 (10s, 9s, 8s, 7s, 6s, 5s, 4s, 3s, 2s, 1s)
+            playTimerBeep('tic');
+          } else if (secCeil === 0) {
+            playTimerBeep('end');
+          }
         }
       }
 
@@ -134,38 +141,41 @@ export default function TimerPage() {
         setRunning(false);
         setFinished(true);
       }
-    }, 60);
+    }, 45);
     return () => clearInterval(id);
-  }, [running, soundOn, durationSec]);
+  }, [running, soundOn]);
 
   const totalMs = Math.max(1000, durationSec * 1000);
   const ratio = Math.min(1, Math.max(0, remainingMs / totalMs));
   const secLeft = Math.ceil(remainingMs / 1000);
 
-  const isCritical = finished || (secLeft <= 10 && ratio <= 0.35) || secLeft <= 5;
-  const isUrgentBlink = finished || (running && secLeft <= 5);
-  const isWarning = !isCritical && (ratio <= 0.35 || secLeft <= 15);
+  // Reglas exactas de color y parpadeo:
+  // - Rojo + parpadeo en los últimos 10 segundos (<= 10 s) o al terminar
+  // - Amarillo del segundo 15 al 10 (> 10 s y <= 15 s)
+  const isRedZone = finished || secLeft <= 10;
+  const isRedBlinking = finished || (running && secLeft <= 10);
+  const isYellowZone = !isRedZone && secLeft <= 15;
   const { main, tenths } = formatClock(remainingMs);
 
   return (
-    <div className="fixed inset-0 z-[75] flex flex-col justify-between overflow-hidden bg-page p-4 sm:p-6">
-      {/* Barra superior compacta: Reiniciar · Pausa/Play · Volver + Tiempo/Sonido */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="safe-bottom fixed inset-0 z-[55] flex h-dvh flex-col justify-between overflow-hidden bg-page px-3.5 pt-3.5 pb-4 sm:p-6">
+      {/* Barra superior compacta */}
+      <div className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => {
               setRunning(false);
               navigate(-1);
             }}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3.5 text-xs font-bold text-zinc-100 hover:bg-surface-2"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-100 hover:bg-surface-2"
           >
             <ArrowLeft className="size-4" /> Volver
           </button>
           <button
             type="button"
             onClick={resetTimer}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3.5 text-xs font-bold text-zinc-100 hover:bg-surface-2"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-100 hover:bg-surface-2"
           >
             <RotateCcw className="size-4" /> Reiniciar
           </button>
@@ -182,19 +192,19 @@ export default function TimerPage() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => addExtraSeconds(15)}
-            className="inline-flex h-10 items-center gap-1 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+            className="inline-flex h-10 items-center gap-1 rounded-xl border border-line-strong bg-surface px-2.5 text-xs font-bold text-zinc-200 hover:bg-surface-2"
             title="Sumar 15 segundos"
           >
-            <Plus className="size-3.5" /> 15 s
+            <Plus className="size-3.5" /> 15s
           </button>
           <button
             type="button"
             onClick={() => setConfigOpen(true)}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-2.5 text-xs font-bold text-zinc-200 hover:bg-surface-2"
           >
             <SlidersHorizontal className="size-3.5 text-violet-400" /> Tiempo
           </button>
@@ -209,27 +219,27 @@ export default function TimerPage() {
         </div>
       </div>
 
-      {/* Área central gigante a pantalla completa */}
+      {/* Reloj central gigante */}
       <div
         role="button"
         tabIndex={0}
         onClick={toggleRun}
         onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && (e.preventDefault(), toggleRun())}
         className={cn(
-          'relative my-3 flex min-h-0 flex-1 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[28px] border-2 px-4 transition-all select-none',
-          isCritical
-            ? 'border-rose-500 bg-rose-950/65 text-white shadow-[0_0_90px_-10px_rgba(244,63,94,0.7)]'
-            : isWarning
-              ? 'border-amber-500/85 bg-amber-950/45 text-white shadow-[0_0_70px_-15px_rgba(245,158,11,0.5)]'
+          'relative my-2.5 flex min-h-0 flex-1 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[26px] border-2 px-4 transition-colors duration-200 select-none',
+          isRedZone
+            ? 'border-rose-500 bg-rose-600/25 shadow-[0_0_95px_-8px_rgba(244,63,94,0.8)]'
+            : isYellowZone
+              ? 'border-amber-400 bg-amber-500/20 shadow-[0_0_80px_-12px_rgba(250,204,21,0.65)]'
               : 'border-violet-500/50 bg-surface shadow-[0_0_60px_-20px_var(--color-violet-500)]',
-          isUrgentBlink && 'animate-pulse',
+          isRedBlinking && 'animate-pulse',
         )}
       >
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3 bg-black/30">
           <div
             className={cn(
               'h-full transition-all duration-100',
-              isCritical ? 'bg-rose-500' : isWarning ? 'bg-amber-400' : 'bg-violet-500',
+              isRedZone ? 'bg-rose-500' : isYellowZone ? 'bg-amber-400' : 'bg-violet-500',
             )}
             style={{ width: `${ratio * 100}%` }}
           />
@@ -237,45 +247,55 @@ export default function TimerPage() {
 
         <p
           className={cn(
-            'text-xs font-extrabold tracking-[0.25em] uppercase sm:text-sm',
-            isCritical ? 'text-rose-200' : isWarning ? 'text-amber-200' : 'text-violet-400',
+            'text-center text-xs font-extrabold tracking-[0.22em] uppercase sm:text-sm',
+            isRedZone ? 'text-rose-400' : isYellowZone ? 'text-amber-400' : 'text-violet-400',
           )}
         >
-          {finished ? '¡Tiempo agotado!' : running ? 'En marcha · Toca para pausar' : 'Toca o pulsa OK para iniciar'}
+          {finished
+            ? '¡Tiempo agotado!'
+            : running
+              ? isRedZone
+                ? '¡Últimos segundos!'
+                : isYellowZone
+                  ? '¡Atención · Recta final!'
+                  : 'En marcha · Toca para pausar'
+              : 'Toca o pulsa OK para iniciar'}
         </p>
 
         <div className="mt-2 flex items-baseline justify-center font-mono leading-none font-black tracking-tight">
           <span
             className={cn(
-              'text-[min(23vw,34vh)]',
-              isCritical ? 'text-rose-100' : isWarning ? 'text-amber-100' : 'text-zinc-50',
+              'text-[min(22vw,28vh)] sm:text-[min(20vw,34vh)]',
+              isRedZone ? 'text-rose-500' : isYellowZone ? 'text-amber-400' : 'text-zinc-50',
             )}
           >
             {main}
           </span>
           {secLeft <= 10 && !finished && (
-            <span className="ml-1 text-[min(7vw,10vh)] text-rose-300">.{tenths}</span>
+            <span className="ml-1 text-[min(7vw,9vh)] text-rose-400">.{tenths}</span>
           )}
         </div>
       </div>
 
-      {/* Tira rápida inferior de duraciones (1 toque o mando TV) */}
-      <div className="no-scrollbar flex items-center justify-center gap-1.5 overflow-x-auto pb-1">
-        {PRESETS_SECONDS.map((p) => (
-          <button
-            key={p.sec}
-            type="button"
-            onClick={() => selectDuration(p.sec)}
-            className={cn(
-              'h-9 shrink-0 rounded-xl border px-3 font-mono text-xs font-bold transition-colors',
-              durationSec === p.sec
-                ? 'border-violet-500 bg-violet-600 text-white'
-                : 'border-line bg-surface text-zinc-300 hover:bg-surface-2',
-            )}
-          >
-            {p.label}
-          </button>
-        ))}
+      {/* Botonera inferior de duraciones rápidas (15s, 30s, 45s, 1m, 90s, 2m, 3m, 5m) SIEMPRE visible en móvil vertical y horizontal */}
+      <div className="relative z-10 shrink-0 pr-20 sm:pr-24">
+        <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+          {PRESETS_SECONDS.map((p) => (
+            <button
+              key={p.sec}
+              type="button"
+              onClick={() => selectDuration(p.sec)}
+              className={cn(
+                'h-10 rounded-xl border font-mono text-xs font-extrabold transition-all active:scale-95',
+                durationSec === p.sec
+                  ? 'border-violet-500 bg-violet-600 text-white shadow-sm'
+                  : 'border-line-strong bg-surface text-zinc-200 hover:bg-surface-2',
+              )}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <Dialog

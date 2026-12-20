@@ -79,19 +79,24 @@ export function playRouletteTick(high = false) {
   }
 }
 
-export function playTimerBeep(kind: 'warn' | 'urgent' | 'end') {
+export function playTimerBeep(kind: 'tic' | 'warn' | 'urgent' | 'end') {
   try {
-    if (kind === 'warn') {
-      haptic(18);
-      playTone(660, 0, 0.12, 'sine', 0.22);
+    if (kind === 'tic') {
+      // Sonido nítido de "tic" de cronómetro para cada segundo de los últimos 10 (10s, 9s, 8s... 1s)
+      haptic(22);
+      playTone(1150, 0, 0.065, 'triangle', 0.24);
+      playTone(760, 0.025, 0.05, 'sine', 0.14);
+    } else if (kind === 'warn') {
+      haptic(16);
+      playTone(660, 0, 0.11, 'sine', 0.2);
     } else if (kind === 'urgent') {
-      haptic(30);
-      playTone(880, 0, 0.14, 'square', 0.18);
+      haptic(28);
+      playTone(920, 0, 0.12, 'square', 0.18);
     } else {
-      haptic([80, 60, 80, 60, 140]);
+      haptic([80, 60, 80, 60, 150]);
       playTone(987.77, 0.0, 0.18, 'sawtooth', 0.22);
       playTone(987.77, 0.22, 0.18, 'sawtooth', 0.22);
-      playTone(1318.5, 0.44, 0.48, 'sawtooth', 0.26);
+      playTone(1318.5, 0.44, 0.5, 'sawtooth', 0.26);
     }
   } catch {
     // ignore
