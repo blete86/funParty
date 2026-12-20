@@ -95,7 +95,7 @@ export interface Match {
   created_at: string;
   finished_at: string | null;
   totals: Record<string, number>;
-  ranking: { player_id: string; total: number; position: number }[];
+  ranking: { player_id: string; total: number; position: number; delta: number | null }[];
   current_round: number;
   current_player_id: string | null;
   round_complete: boolean;

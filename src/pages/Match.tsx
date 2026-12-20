@@ -1,6 +1,9 @@
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  Equal,
   BookOpen,
   Check,
   Flag,
@@ -404,16 +407,48 @@ export default function MatchPage() {
         <ol className="space-y-2">
           {m.ranking.map((r) => {
             const p = m.players.find((x) => x.id === r.player_id)!;
+            const delta = r.delta;
             return (
-              <li key={r.player_id} className="flex items-center gap-3 rounded-xl bg-surface px-3 py-2.5">
-                <span
-                  className={cn(
-                    'w-7 font-mono text-sm font-bold',
-                    r.position === 1 ? 'text-amber-400' : 'text-zinc-500',
+              <li key={r.player_id} className="flex items-center gap-2.5 rounded-xl bg-surface px-3 py-2.5">
+                <div className="flex w-13 shrink-0 items-center gap-1">
+                  <span
+                    className={cn(
+                      'w-5 font-mono text-sm font-bold',
+                      r.position === 1 ? 'text-amber-400' : 'text-zinc-500',
+                    )}
+                  >
+                    {r.position}º
+                  </span>
+                  {delta !== null && delta > 0 && (
+                    <span
+                      title={`Ha subido ${delta} ${delta === 1 ? 'posición' : 'posiciones'} respecto a la última ronda`}
+                      aria-label={`Sube ${delta}`}
+                      className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/15 px-1 py-0.5 font-mono text-[10px] font-bold text-emerald-400"
+                    >
+                      <ArrowUp className="size-2.5 stroke-[3]" />
+                      {delta}
+                    </span>
                   )}
-                >
-                  {r.position}º
-                </span>
+                  {delta !== null && delta < 0 && (
+                    <span
+                      title={`Ha bajado ${Math.abs(delta)} ${Math.abs(delta) === 1 ? 'posición' : 'posiciones'} respecto a la última ronda`}
+                      aria-label={`Baja ${Math.abs(delta)}`}
+                      className="inline-flex items-center gap-0.5 rounded-md bg-rose-500/15 px-1 py-0.5 font-mono text-[10px] font-bold text-rose-400"
+                    >
+                      <ArrowDown className="size-2.5 stroke-[3]" />
+                      {Math.abs(delta)}
+                    </span>
+                  )}
+                  {delta === 0 && (
+                    <span
+                      title="Se mantiene en la misma posición que en la última ronda"
+                      aria-label="Igual"
+                      className="inline-flex items-center justify-center rounded-md bg-sky-500/15 px-1 py-0.5 font-mono text-[10px] font-bold text-sky-400"
+                    >
+                      <Equal className="size-2.5 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
                 <PlayerAvatar avatar={p.avatar} color={p.color} size="md" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{p.name}</p>
@@ -426,7 +461,10 @@ export default function MatchPage() {
             );
           })}
         </ol>
-        <p className="mt-3 text-center text-xs text-zinc-500">{m.rounds.length} rondas jugadas</p>
+        <p className="mt-3 text-center text-xs text-zinc-500">
+          {m.rounds.length} {m.rounds.length === 1 ? 'ronda jugada' : 'rondas jugadas'}
+          {m.rounds.length >= 2 && ' · Cambio de puesto respecto a la última ronda'}
+        </p>
       </Sheet>
 
       <Sheet open={panel === 'rules'} onClose={() => setPanel(null)} title={`Normas · ${m.game_name}`}>

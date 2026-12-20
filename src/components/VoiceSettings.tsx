@@ -156,6 +156,23 @@ export function VoiceSettings() {
       case 'losing':
         setTestResult('✅ Decir quién va perdiendo');
         break;
+      case 'points_to_win':
+        setTestResult(
+          `✅ Decir cuántos puntos faltan para ganar${parsed.game ? ` en ${parsed.game.name}` : ''}${parsed.playerText ? ` (${parsed.playerText})` : ''}`,
+        );
+        break;
+      case 'player_score':
+        setTestResult(`✅ Decir cuántos puntos lleva «${parsed.playerText}»`);
+        break;
+      case 'leader_gap':
+        setTestResult('✅ Decir la ventaja del primero sobre el segundo');
+        break;
+      case 'round_info':
+        setTestResult('✅ Decir ronda actual y turno sugerido');
+        break;
+      case 'rematch':
+        setTestResult('✅ Iniciar revancha con los mismos jugadores');
+        break;
       case 'create':
         setTestResult(`✅ Crear partida de ${parsed.game?.name ?? `«${parsed.gameText}»`}`);
         break;

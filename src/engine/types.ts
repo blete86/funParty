@@ -59,6 +59,8 @@ export interface RankingRow {
   player_id: string;
   total: number;
   position: number;
+  /** Cambio de puestos respecto a la ronda anterior: >0 subió, <0 bajó, 0 igual, null sin ronda previa comparable. */
+  delta: number | null;
 }
 
 export interface ChartPoint {

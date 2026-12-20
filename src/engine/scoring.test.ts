@@ -222,3 +222,32 @@ describe('Puntuar libremente a cualquier jugador fuera de turno', () => {
     expect(m.rounds[0].entries.find((e) => e.player_id === M)?.value).toBe(12);
   });
 });
+
+describe('Evolución de posiciones en clasificación (delta respecto a la última ronda)', () => {
+  it('calcula subida (+N), bajada (-N) e igual (0) frente a la ronda previa', () => {
+    const m = match({ win_condition: 'high' }); // Alejandro, Fran, Mariló
+    // Ronda 1: Alejandro 30 (1º), Fran 20 (2º), Mariló 10 (3º) -> sin ronda previa, delta = null
+    addRound(m, [
+      { player_id: A, value: 30 },
+      { player_id: F, value: 20 },
+      { player_id: M, value: 10 },
+    ]);
+    expect(viewMatch(m).ranking.map((r) => [r.player_id, r.position, r.delta])).toEqual([
+      [A, 1, null],
+      [F, 2, null],
+      [M, 3, null],
+    ]);
+
+    // Ronda 2: Mariló suma +40 (total 50 -> sube de 3º a 1º, delta +2), Fran suma +10 (total 30 -> se mantiene 2º, delta 0), Alejandro +0 (total 30 -> empatado 2º, baja de 1º a 2º, delta -1)
+    addRound(m, [
+      { player_id: A, value: 0 },
+      { player_id: F, value: 10 },
+      { player_id: M, value: 40 },
+    ]);
+    expect(viewMatch(m).ranking.map((r) => [r.player_id, r.position, r.delta])).toEqual([
+      [M, 1, 2],
+      [A, 2, -1],
+      [F, 2, 0],
+    ]);
+  });
+});

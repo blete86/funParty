@@ -1,15 +1,6 @@
 /**
  * Configuración editable de Comandos de Voz guardada en IndexedDB (`settings`),
- * de modo que también se sincroniza cifrada entre PC y Móvil con Cloudflare KV.
- *
- * Permite al usuario desde Ajustes › Voz:
- *  1) Añadir sus propios comandos / frases personalizadas sin tener que modificar código:
- *     - Comandos directos (ej. "reparte otra" → Siguiente jugador, "quién va último" → ¿Quién va perdiendo?, "cantar puntos" → Leer todas las puntuaciones...).
- *     - Plantillas dinámicas con comodines `{jugador}`, `{jugadores}`, `{puntos}` y `{juego}`
- *       (ej. "enchufa {puntos} a todos", "castiga a {jugadores} con {puntos}", "ponle {puntos} a {jugador}").
- *     - Atajos con puntuación fija (ej. "chupito para {jugador}" → anota -5 o +10 puntos automáticamente).
- *  2) Activar, desactivar o eliminar cualquier comando (tanto los personalizados como desactivar cualquiera de los integrados).
- *  3) Ajustar la respuesta hablada (activar/desactivar voz de respuesta y velocidad).
+ * sincronizada también cifrada entre PC y Móvil con Cloudflare KV.
  */
 import { api } from './api';
 import { uuid } from '../core/uuid';
@@ -19,12 +10,18 @@ export const VOICE_CONFIG_EVENT = 'funparty:voice-config';
 
 export type BuiltinCommandId =
   | 'score'
+  | 'subtract'
   | 'score_all'
   | 'score_multi'
+  | 'points_to_win'
   | 'all_scores'
+  | 'player_score'
+  | 'leader_gap'
+  | 'round_info'
   | 'who'
   | 'losing'
   | 'create'
+  | 'rematch'
   | 'finish'
   | 'undo'
   | 'skip'
@@ -34,23 +31,28 @@ export type BuiltinCommandId =
 export type CustomVoiceAction =
   | 'who'
   | 'losing'
+  | 'points_to_win'
+  | 'leader_gap'
+  | 'round_info'
   | 'all_scores'
+  | 'player_score'
   | 'undo'
   | 'skip'
   | 'finish'
+  | 'rematch'
   | 'summary'
   | 'rules'
   | 'score_player'
+  | 'subtract_player'
   | 'score_multi'
+  | 'subtract_multi'
   | 'score_all'
   | 'create_game';
 
 export interface CustomVoiceRule {
   id: string;
-  /** Frase o plantilla, p. ej. "castiga a {jugador} con {puntos}" o "quien va farolillo" */
   phrase: string;
   action: CustomVoiceAction;
-  /** Puntos fijos opcionales cuando la frase no lleva `{puntos}` (p. ej. "punto para {jugador}" -> 1) */
   fixedPoints?: number | null;
   enabled: boolean;
   created_at: string;
@@ -89,6 +91,16 @@ export const BUILTIN_VOICE_DOCS: BuiltinCommandDoc[] = [
     ],
   },
   {
+    id: 'subtract',
+    title: 'Quitar / restar puntos a uno o varios jugadores o a todos',
+    syntax: 'Quita <Puntos> puntos a <Jugador | Jugador 1 y Jugador 2 | todos>',
+    examples: [
+      'Quita 15 puntos a Pablo',
+      'Quita 10 puntos a Ana y a Luis',
+      'Resta 5 puntos a todos los jugadores',
+    ],
+  },
+  {
     id: 'score_multi',
     title: 'Anotar a varios jugadores a la vez',
     syntax: 'Apunta a <Jugador 1>, <Jugador 2> y <Jugador N> <Puntos> puntos',
@@ -108,6 +120,16 @@ export const BUILTIN_VOICE_DOCS: BuiltinCommandDoc[] = [
     ],
   },
   {
+    id: 'points_to_win',
+    title: '¿Cuántos puntos faltan para ganar / cerrar?',
+    syntax: '[<Juego>,] ¿Cuántos puntos faltan para ganar? [a <Jugador>]',
+    examples: [
+      '¿Cuántos puntos faltan para ganar?',
+      '¿Cuánto le falta a Pablo para ganar?',
+      'UNO, ¿cuántos puntos faltan para ganar?',
+    ],
+  },
+  {
     id: 'all_scores',
     title: 'Decir la puntuación de todos',
     syntax: 'Dime la puntuación de todos los jugadores',
@@ -115,6 +137,24 @@ export const BUILTIN_VOICE_DOCS: BuiltinCommandDoc[] = [
       'Dime la puntuación de todos los jugadores',
       'Cómo vamos todos (lee la clasificación completa en orden)',
     ],
+  },
+  {
+    id: 'player_score',
+    title: 'Consultar puntos de un jugador concreto',
+    syntax: '¿Cuántos puntos lleva <Jugador>?',
+    examples: ['¿Cuántos puntos tiene Mariló?', '¿Cuánto lleva Pablo?'],
+  },
+  {
+    id: 'leader_gap',
+    title: 'Ventaja del líder / diferencia de puntos',
+    syntax: '¿De cuánto gana el primero? · ¿Qué diferencia hay?',
+    examples: ['¿Por cuántos puntos gana el líder?', '¿Qué ventaja lleva el primero?'],
+  },
+  {
+    id: 'round_info',
+    title: '¿A quién le toca y por qué ronda vamos?',
+    syntax: '¿A quién le toca? · ¿En qué ronda vamos?',
+    examples: ['¿A quién le toca?', '¿Por qué ronda vamos?'],
   },
   {
     id: 'who',
@@ -137,6 +177,12 @@ export const BUILTIN_VOICE_DOCS: BuiltinCommandDoc[] = [
       'Nueva partida de La Cuenta para 4 jugadores',
       'Vamos a jugar a UNO',
     ],
+  },
+  {
+    id: 'rematch',
+    title: 'Revancha rápida (mismos jugadores y juego)',
+    syntax: 'Revancha · Otra partida igual',
+    examples: ['Revancha', 'Echamos la revancha'],
   },
   {
     id: 'undo',
@@ -175,25 +221,54 @@ export const CUSTOM_ACTION_META: Record<
   { label: string; hint: string; needsPlayers?: 'one' | 'multi'; needsPoints?: boolean; needsGame?: boolean }
 > = {
   score_player: {
-    label: 'Anotar puntos a 1 jugador',
+    label: 'Sumar/anotar puntos a 1 jugador',
     hint: 'Usa {jugador} y {puntos} (o deja puntos fijos). Ej: "enchufa {puntos} a {jugador}"',
     needsPlayers: 'one',
     needsPoints: true,
   },
+  subtract_player: {
+    label: 'Quitar/restar puntos a 1 jugador',
+    hint: 'Usa {jugador} y {puntos} (o puntos fijos). Ej: "multa de {puntos} a {jugador}"',
+    needsPlayers: 'one',
+    needsPoints: true,
+  },
   score_multi: {
-    label: 'Anotar puntos a varios jugadores',
-    hint: 'Usa {jugadores} y {puntos}. Ej: "castiga a {jugadores} con {puntos}"',
+    label: 'Sumar/anotar puntos a varios jugadores',
+    hint: 'Usa {jugadores} y {puntos}. Ej: "premia a {jugadores} con {puntos}"',
+    needsPlayers: 'multi',
+    needsPoints: true,
+  },
+  subtract_multi: {
+    label: 'Quitar/restar puntos a varios jugadores',
+    hint: 'Usa {jugadores} y {puntos}. Ej: "penaliza a {jugadores} con {puntos}"',
     needsPlayers: 'multi',
     needsPoints: true,
   },
   score_all: {
     label: 'Anotar puntos a TODOS los jugadores',
-    hint: 'Usa {puntos} (o puntos fijos). Ej: "ronda blanca de {puntos} para todos"',
+    hint: 'Usa {puntos} (o puntos fijos). Ej: "ronda de {puntos} para todos"',
     needsPoints: true,
+  },
+  points_to_win: {
+    label: 'Decir cuántos puntos faltan para ganar',
+    hint: 'Frase libre. Ej: "cuanto queda para acabar"',
+  },
+  player_score: {
+    label: 'Decir cuántos puntos lleva 1 jugador',
+    hint: 'Usa {jugador}. Ej: "como va {jugador}"',
+    needsPlayers: 'one',
+  },
+  leader_gap: {
+    label: 'Decir la ventaja del primero sobre el segundo',
+    hint: 'Frase libre. Ej: "cuanta ventaja saca el lider"',
+  },
+  round_info: {
+    label: 'Decir ronda actual y a quién le toca',
+    hint: 'Frase libre. Ej: "quien tira ahora"',
   },
   all_scores: {
     label: 'Decir la puntuación de todos los jugadores',
-    hint: 'Frase libre. Ej: "canta los puntos" o "dime como vamos"',
+    hint: 'Frase libre. Ej: "canta los puntos"',
   },
   who: {
     label: 'Decir quién va ganando',
@@ -214,6 +289,10 @@ export const CUSTOM_ACTION_META: Record<
   finish: {
     label: 'Terminar la partida actual',
     hint: 'Frase libre. Ej: "se acabo la partida"',
+  },
+  rematch: {
+    label: 'Iniciar revancha con los mismos jugadores',
+    hint: 'Frase libre. Ej: "otra igual"',
   },
   summary: {
     label: 'Abrir panel Resumen',

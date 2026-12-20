@@ -36,7 +36,96 @@ function findSeatByText(playerText: string, players: MatchPlayer[]): MatchPlayer
   );
 }
 
-/** Botón flotante del micrófono + panel "Comando de voz" (admite voz y texto). */
+/** Calcula y redacta cuántos puntos/rondas faltan para ganar o cerrar según las reglas del juego. */
+export function buildPointsToWinMessage(m: Match, specificPlayerText?: string | null): string {
+  const s = m.settings;
+  const label = s.entry_label;
+
+  if (specificPlayerText) {
+    const seat = findSeatByText(specificPlayerText, m.players);
+    if (!seat) throw new Error(`No encuentro a «${specificPlayerText}» en la partida de ${m.game_name}`);
+    const total = m.totals[seat.id] ?? 0;
+
+    if (s.end_type === 'target' && s.target_score != null) {
+      const left = Math.max(0, s.target_score - total);
+      if (s.win_condition === 'high') {
+        return left === 0
+          ? `${seat.name} ya ha alcanzado el objetivo de ${fmt(s.target_score)} ${label}.`
+          : `A ${seat.name} le faltan ${fmt(left)} ${label} para ganar (lleva ${fmt(total)} de ${fmt(s.target_score)}).`;
+      }
+      return left === 0
+        ? `${seat.name} ya ha superado el límite de ${fmt(s.target_score)} ${label}.`
+        : `${seat.name} lleva ${fmt(total)} ${label}; está a ${fmt(left)} del límite de ${fmt(s.target_score)} que cierra la partida.`;
+    }
+
+    if (s.end_type === 'zero' || s.mode === 'countdown') {
+      return `A ${seat.name} le quedan ${fmt(Math.max(0, total))} ${label} de saldo.`;
+    }
+
+    if (s.end_type === 'rounds' && s.rounds_count != null) {
+      const done = m.round_complete ? m.rounds.length : Math.max(0, m.rounds.length - 1);
+      const leftRounds = Math.max(0, s.rounds_count - done);
+      return `${seat.name} lleva ${fmt(total)} ${label}. Quedan ${leftRounds} rondas de ${s.rounds_count} para terminar.`;
+    }
+
+    const bestTotal = m.ranking[0]?.total ?? 0;
+    if (m.ranking.find((r) => r.player_id === seat.id)?.position === 1) {
+      return `${seat.name} ya va en primera posición con ${fmt(total)} ${label} (partida sin límite fijo).`;
+    }
+    const diff = Math.abs(bestTotal - total);
+    return `${seat.name} está a ${fmt(diff)} ${label} del líder (partida sin puntuación límite fija).`;
+  }
+
+  if (s.end_type === 'target' && s.target_score != null) {
+    if (s.win_condition === 'high') {
+      const leaders = m.ranking.filter((r) => r.position === 1);
+      const leaderNames = joinNames(leaders.map((r) => m.players.find((p) => p.id === r.player_id)?.name ?? ''));
+      const leaderTotal = leaders[0]?.total ?? 0;
+      const leaderLeft = Math.max(0, s.target_score - leaderTotal);
+
+      const others = m.ranking
+        .filter((r) => r.position > 1)
+        .map((r) => {
+          const p = m.players.find((x) => x.id === r.player_id);
+          return p ? `a ${p.name} ${fmt(Math.max(0, s.target_score! - r.total))}` : '';
+        })
+        .filter(Boolean);
+
+      return others.length
+        ? `En ${m.game_name} se gana con ${fmt(s.target_score)} ${label}. A ${leaderNames} le faltan ${fmt(leaderLeft)} ${label} (${others.join(', ')}).`
+        : `A todos les faltan ${fmt(leaderLeft)} ${label} para llegar a ${fmt(s.target_score)} y ganar.`;
+    }
+
+    const highest = [...m.ranking].sort((a, b) => b.total - a.total)[0];
+    const dangerPlayer = m.players.find((p) => p.id === highest?.player_id);
+    const leftToClose = Math.max(0, s.target_score - (highest?.total ?? 0));
+    const leaders = m.ranking.filter((r) => r.position === 1);
+    const leaderNames = joinNames(leaders.map((r) => m.players.find((p) => p.id === r.player_id)?.name ?? ''));
+    const leaderTotal = leaders[0]?.total ?? 0;
+    return `En ${m.game_name} gana quien tenga menos ${label} cuando alguien llegue a ${fmt(s.target_score)}. Ahora gana ${leaderNames} con ${fmt(leaderTotal)}, y ${dangerPlayer?.name ?? 'el último'} está a ${fmt(leftToClose)} ${label} de cerrar la partida.`;
+  }
+
+  if (s.end_type === 'zero' || s.mode === 'countdown') {
+    const lowest = [...m.players].sort((a, b) => (m.totals[a.id] ?? 0) - (m.totals[b.id] ?? 0))[0];
+    const lowVal = Math.max(0, m.totals[lowest?.id ?? ''] ?? 0);
+    const leaders = m.ranking.filter((r) => r.position === 1);
+    const leaderNames = joinNames(leaders.map((r) => m.players.find((p) => p.id === r.player_id)?.name ?? ''));
+    return `En ${m.game_name} termina cuando alguien llega a 0 ${label}. A ${lowest?.name ?? '—'} le quedan solo ${fmt(lowVal)} ${label}, y lidera ${leaderNames} con ${fmt(leaders[0]?.total ?? 0)}.`;
+  }
+
+  if (s.end_type === 'rounds' && s.rounds_count != null) {
+    const done = m.round_complete ? m.rounds.length : Math.max(0, m.rounds.length - 1);
+    const leftRounds = Math.max(0, s.rounds_count - done);
+    const leaders = m.ranking.filter((r) => r.position === 1);
+    const leaderNames = joinNames(leaders.map((r) => m.players.find((p) => p.id === r.player_id)?.name ?? ''));
+    return `En ${m.game_name} se juega a ${s.rounds_count} rondas: faltan ${leftRounds} rondas para terminar y va ganando ${leaderNames} con ${fmt(leaders[0]?.total ?? 0)} ${label}.`;
+  }
+
+  const leaders = m.ranking.filter((r) => r.position === 1);
+  const leaderNames = joinNames(leaders.map((r) => m.players.find((p) => p.id === r.player_id)?.name ?? ''));
+  return `${m.game_name} no tiene límite fijo de puntos: termina cuando decidáis. Ahora va ganando ${leaderNames} con ${fmt(leaders[0]?.total ?? 0)} ${label}.`;
+}
+
 export function VoiceButton() {
   const [open, setOpen] = useState(false);
   const [listening, setListening] = useState(false);
@@ -89,6 +178,7 @@ export function VoiceButton() {
     return (
       matches.find((m) => m.id === routeMatchId && m.status === 'active') ??
       matches.find((m) => m.status === 'active') ??
+      matches.find((m) => m.id === routeMatchId) ??
       null
     );
   }
@@ -102,10 +192,12 @@ export function VoiceButton() {
       const { games, players, matches, cfg } = await load();
       const cmd = parseCommand(input, games, cfg);
       const current = openMatch(matches);
-      const needMatch = (gameFilter?: Game | null) => {
+      const needMatch = (gameFilter?: Game | null, allowFinished = false) => {
         const target = gameFilter
-          ? matches.find((m) => m.status === 'active' && m.game_id === gameFilter.id)
-          : current;
+          ? matches.find((m) => (allowFinished || m.status === 'active') && m.game_id === gameFilter.id)
+          : current && (allowFinished || current.status === 'active')
+            ? current
+            : null;
         if (!target) {
           throw new Error(
             gameFilter ? `No hay ninguna partida de ${gameFilter.name} en curso` : 'No hay ninguna partida en curso',
@@ -151,7 +243,11 @@ export function VoiceButton() {
           const namesStr = joinNames(seats.map((s) => s.name));
           const signVal = `${cmd.value > 0 ? '+' : ''}${fmt(cmd.value)}`;
           toast.success(`${updatedMatch.game_name}: ${signVal} ${updatedMatch.settings.entry_label} a ${namesStr}`);
-          say(`Anotados ${fmt(cmd.value)} ${updatedMatch.settings.entry_label} a ${namesStr}`);
+          say(
+            cmd.value < 0
+              ? `Quitados ${fmt(Math.abs(cmd.value))} ${updatedMatch.settings.entry_label} a ${namesStr}`
+              : `Anotados ${fmt(cmd.value)} ${updatedMatch.settings.entry_label} a ${namesStr}`,
+          );
           if (target.id !== routeMatchId) navigate(`/partida/${updatedMatch.id}`);
           break;
         }
@@ -160,7 +256,6 @@ export function VoiceButton() {
           const target = needMatch(cmd.game);
           let updatedMatch: Match;
           if (target.settings.entry_mode === 'round' && target.round_complete) {
-            // Si estamos al inicio de una ronda limpia, anotamos la ronda entera de golpe
             updatedMatch = await api.matches.addRound(
               target.id,
               target.players.map((p) => ({ player_id: p.id, value: cmd.value })),
@@ -176,13 +271,102 @@ export function VoiceButton() {
           toast.success(
             `${updatedMatch.game_name}: ${signVal} ${updatedMatch.settings.entry_label} a todos los jugadores`,
           );
-          say(`Anotados ${fmt(cmd.value)} ${updatedMatch.settings.entry_label} a todos los jugadores`);
+          say(
+            cmd.value < 0
+              ? `Quitados ${fmt(Math.abs(cmd.value))} ${updatedMatch.settings.entry_label} a todos los jugadores`
+              : `Anotados ${fmt(cmd.value)} ${updatedMatch.settings.entry_label} a todos los jugadores`,
+          );
           if (target.id !== routeMatchId) navigate(`/partida/${updatedMatch.id}`);
           break;
         }
 
+        case 'points_to_win': {
+          if (cmd.game) {
+            const activeForGame = matches.find((m) => m.status === 'active' && m.game_id === cmd.game!.id);
+            if (!activeForGame) {
+              const g = cmd.game;
+              const infoMsg =
+                g.mode === 'countdown' || g.end_type === 'zero'
+                  ? `En ${g.name} se empieza con ${g.start_score_default} ${g.entry_label} y termina cuando alguien llega a cero.`
+                  : g.end_type === 'target' && g.target_score != null
+                    ? `En ${g.name} la meta es ${g.target_score} ${g.entry_label} y gana quien tenga ${g.win_condition === 'high' ? 'más' : 'menos'}.`
+                    : g.end_type === 'rounds' && g.rounds_count != null
+                      ? `En ${g.name} se juegan ${g.rounds_count} rondas.`
+                      : `${g.name} no tiene puntuación límite fija.`;
+              toast.success(infoMsg);
+              say(infoMsg);
+              break;
+            }
+          }
+          const m = needMatch(cmd.game);
+          const msg = buildPointsToWinMessage(m, cmd.playerText);
+          toast.success(msg);
+          say(msg);
+          break;
+        }
+
+        case 'player_score': {
+          const m = needMatch(cmd.game, true);
+          const seat = findSeatByText(cmd.playerText, m.players);
+          if (!seat) throw new Error(`No encuentro a «${cmd.playerText}» en la partida de ${m.game_name}`);
+          const rankRow = m.ranking.find((r) => r.player_id === seat.id);
+          const msg = `${seat.name} lleva ${fmt(m.totals[seat.id] ?? 0)} ${m.settings.entry_label} y va en ${rankRow?.position ?? 1}ª posición.`;
+          toast.success(msg);
+          say(msg);
+          break;
+        }
+
+        case 'leader_gap': {
+          const m = needMatch(cmd.game, true);
+          const leaders = m.ranking.filter((r) => r.position === 1);
+          const leaderNames = joinNames(leaders.map((r) => m.players.find((p) => p.id === r.player_id)?.name ?? ''));
+          if (leaders.length > 1) {
+            const msg = `Hay empate en cabeza entre ${leaderNames} a ${fmt(leaders[0]?.total ?? 0)} ${m.settings.entry_label}.`;
+            toast.success(msg);
+            say(msg);
+            break;
+          }
+          const second = m.ranking.find((r) => r.position > 1);
+          if (!second) {
+            const msg = `${leaderNames} lidera con ${fmt(leaders[0]?.total ?? 0)} ${m.settings.entry_label}.`;
+            toast.success(msg);
+            say(msg);
+            break;
+          }
+          const secondNames = joinNames(
+            m.ranking
+              .filter((r) => r.position === second.position)
+              .map((r) => m.players.find((p) => p.id === r.player_id)?.name ?? ''),
+          );
+          const diff = fmt(Math.abs((leaders[0]?.total ?? 0) - second.total));
+          const msg = `${leaderNames} saca ${diff} ${m.settings.entry_label} de ventaja a ${secondNames}.`;
+          toast.success(msg);
+          say(msg);
+          break;
+        }
+
+        case 'round_info': {
+          const m = needMatch(cmd.game);
+          const turnP = m.players.find((p) => p.id === m.current_player_id);
+          const msg = `Vamos por la ronda ${m.current_round} de ${m.game_name} y el turno sugerido es de ${turnP?.name ?? 'cualquiera'}.`;
+          toast.success(msg);
+          say(msg);
+          break;
+        }
+
+        case 'rematch': {
+          const m = needMatch(null, true);
+          const r = await api.matches.rematch(m.id);
+          refresh(r);
+          const msg = `Revancha de ${r.game_name} lista. ¡A jugar!`;
+          toast.success(msg);
+          say(msg);
+          navigate(`/partida/${r.id}`);
+          break;
+        }
+
         case 'all_scores': {
-          const m = needMatch();
+          const m = needMatch(null, true);
           const lines: string[] = [];
           const speechParts: string[] = [];
           m.ranking.forEach((r, idx) => {
@@ -203,7 +387,7 @@ export function VoiceButton() {
         }
 
         case 'who': {
-          const m = needMatch();
+          const m = needMatch(null, true);
           const leaders = m.ranking.filter((r) => r.position === 1);
           const names = leaders.map((r) => m.players.find((p) => p.id === r.player_id)?.name ?? '');
           const total = fmt(leaders[0]?.total ?? 0);
@@ -217,7 +401,7 @@ export function VoiceButton() {
         }
 
         case 'losing': {
-          const m = needMatch();
+          const m = needMatch(null, true);
           const maxPos = Math.max(...m.ranking.map((r) => r.position));
           const losers = m.ranking.filter((r) => r.position === maxPos);
           const names = losers.map((r) => m.players.find((p) => p.id === r.player_id)?.name ?? '');
@@ -283,7 +467,7 @@ export function VoiceButton() {
 
         case 'summary':
         case 'rules': {
-          const m = needMatch();
+          const m = needMatch(null, true);
           if (m.id !== routeMatchId) navigate(`/partida/${m.id}?ver=${cmd.type === 'summary' ? 'resumen' : 'normas'}`);
           else emitPanel(cmd.type);
           break;
@@ -304,10 +488,6 @@ export function VoiceButton() {
     }
   }
 
-  /**
-   * Inicia el reconocimiento DIRECTAMENTE dentro del evento de clic del usuario
-   * (imprescindible en Safari iOS, PWAs instaladas y Chrome móvil para que no se bloquee en silencio).
-   */
   function startListeningFromGesture() {
     unlockAudioOutput();
     setMicError(null);
@@ -345,7 +525,6 @@ export function VoiceButton() {
       latestHeardRef.current = combined;
       setHeard(combined);
 
-      // Si el motor ya marcó frase final, paramos y ejecutamos sin esperar varios segundos de silencio extra
       if (finalTxt.trim() && !executedRef.current) {
         executedRef.current = true;
         try {
@@ -369,7 +548,6 @@ export function VoiceButton() {
 
     rec.onend = () => {
       setListening(false);
-      // En móviles/Safari a veces corta con texto provisional sin llegar a disparar isFinal=true
       if (!executedRef.current && latestHeardRef.current.trim()) {
         executedRef.current = true;
         void execute(latestHeardRef.current.trim());
@@ -505,7 +683,7 @@ export function VoiceButton() {
                 >
                   <input
                     className="field h-11 flex-1"
-                    placeholder="O escríbelo: Apunta 10 puntos a todos"
+                    placeholder="O escríbelo: Quita 10 puntos a Ana y Luis"
                     value={text}
                     onChange={(e) => setText(e.target.value)}
                     aria-label="Escribe un comando"
@@ -520,8 +698,8 @@ export function VoiceButton() {
                   </button>
                 </form>
                 <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
-                  Ejemplos: «Apunta 10 puntos a todos los jugadores» · «Apunta a Ana y Luis 25 puntos» · «¿Quién va
-                  perdiendo?» · «Dime la puntuación de todos los jugadores» ·{' '}
+                  Ejemplos: «Quita 15 puntos a Pablo» · «¿Cuántos puntos faltan para ganar?» · «Apunta 10 puntos a
+                  todos» · «¿De cuánto gana el primero?» ·{' '}
                   <Link to="/ajustes?tab=voz" onClick={closeModal} className="text-violet-300 underline">
                     Personalizar comandos
                   </Link>

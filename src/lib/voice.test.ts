@@ -13,7 +13,7 @@ const games = [
 ];
 
 describe('parseCommand (comandos originales + nuevos)', () => {
-  it('anota con juego, jugador y puntos (incluyendo verbo apunta)', () => {
+  it('anota con juego, jugador y puntos (incluyendo verbo apunta y palabras)', () => {
     expect(parseCommand('La Cuenta, Pablo, 100 puntos', games)).toMatchObject({
       type: 'score',
       game: { id: 'la-cuenta' },
@@ -26,6 +26,12 @@ describe('parseCommand (comandos originales + nuevos)', () => {
       playerText: 'marilo',
       value: -3,
     });
+    expect(parseCommand('esquiyo alejandro cincuenta puntos', games)).toMatchObject({
+      type: 'score',
+      game: { id: 'skyjo' },
+      playerText: 'alejandro',
+      value: 50,
+    });
     expect(parseCommand('Apunta a Diego 12 puntos', games)).toMatchObject({
       type: 'score',
       game: null,
@@ -37,6 +43,23 @@ describe('parseCommand (comandos originales + nuevos)', () => {
       game: { id: 'flip-7' },
       playerText: 'ana',
       value: 35,
+    });
+  });
+
+  it('NUEVO: quita / resta X puntos a un jugador, varios jugadores o todos', () => {
+    expect(parseCommand('quita 15 puntos a Pablo', games)).toMatchObject({
+      type: 'score',
+      playerText: 'pablo',
+      value: -15,
+    });
+    expect(parseCommand('quita diez puntos a Ana y a Luis', games)).toMatchObject({
+      type: 'score_multi',
+      playerTexts: ['ana', 'luis'],
+      value: -10,
+    });
+    expect(parseCommand('resta 5 puntos a todos los jugadores', games)).toMatchObject({
+      type: 'score_all',
+      value: -5,
     });
   });
 
@@ -68,6 +91,30 @@ describe('parseCommand (comandos originales + nuevos)', () => {
       playerTexts: ['marilo', 'fran', 'alejandro'],
       value: -10,
     });
+  });
+
+  it('NUEVO: ¿cuántos puntos faltan para ganar? y comandos extra de mesa', () => {
+    expect(parseCommand('¿Cuántos puntos faltan para ganar?', games)).toMatchObject({
+      type: 'points_to_win',
+      game: null,
+      playerText: null,
+    });
+    expect(parseCommand('UNO, ¿cuántos puntos faltan para ganar?', games)).toMatchObject({
+      type: 'points_to_win',
+      game: { id: 'uno' },
+      playerText: null,
+    });
+    expect(parseCommand('¿Cuántos puntos le faltan a Pablo para ganar?', games)).toMatchObject({
+      type: 'points_to_win',
+      playerText: 'pablo',
+    });
+    expect(parseCommand('¿Cuántos puntos lleva Mariló?', games)).toMatchObject({
+      type: 'player_score',
+      playerText: 'marilo',
+    });
+    expect(parseCommand('¿De cuánto gana el primero?', games).type).toBe('leader_gap');
+    expect(parseCommand('¿A quién le toca?', games).type).toBe('round_info');
+    expect(parseCommand('Revancha', games).type).toBe('rematch');
   });
 
   it('NUEVO: ¿quién va perdiendo? y dime la puntuación de todos los jugadores', () => {
@@ -110,7 +157,6 @@ describe('parseCommand (comandos originales + nuevos)', () => {
       playerText: 'marilo',
       value: -5,
     });
-    // 'undo' fue desactivado por el usuario
     expect(parseCommand('Deshacer', games, cfg).type).toBe('unknown');
   });
 });

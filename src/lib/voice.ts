@@ -1,14 +1,5 @@
 /**
  * Intérprete de comandos de voz y texto en español para Fun Party.
- *
- * Incluye:
- *  - Comandos personalizados creados por el usuario en Ajustes › Voz (con comodines `{jugador}`, `{jugadores}`, `{puntos}`, `{juego}` o frases directas).
- *  - Posibilidad de desactivar cualquier comando integrado.
- *  - Nuevos comandos integrados:
- *      1) `score_all`: "apunta X puntos a todos los jugadores"
- *      2) `score_multi`: "apunta al jugador X y al jugador Y, y al jugador T... Z puntos"
- *      3) `losing`: "¿quién va perdiendo?" / "¿quién va último?"
- *      4) `all_scores`: "dime la puntuación de todos los jugadores"
  */
 import type { Game } from './types';
 import { norm } from './utils';
@@ -18,9 +9,14 @@ export type VoiceCommand =
   | { type: 'undo' }
   | { type: 'skip' }
   | { type: 'finish' }
+  | { type: 'rematch' }
   | { type: 'who' }
   | { type: 'losing' }
   | { type: 'all_scores' }
+  | { type: 'points_to_win'; game: Game | null; playerText: string | null }
+  | { type: 'player_score'; game: Game | null; playerText: string }
+  | { type: 'leader_gap'; game: Game | null }
+  | { type: 'round_info'; game: Game | null }
   | { type: 'summary' }
   | { type: 'rules' }
   | { type: 'create'; game: Game | null; gameText: string; count: number | null; favorites: boolean }
@@ -39,9 +35,17 @@ const UNITS: Record<string, number> = {
   novecientos: 900, mil: 1000,
 };
 
+const UNIT_WORDS = new Set([
+  'punto', 'puntos', 'pts', 'euro', 'euros', '€', 'victoria', 'victorias',
+  'ficha', 'fichas', 'mano', 'manos', 'pili', 'pilis', 'cabeza', 'cabezas',
+]);
+
+const SUBTRACT_VERB_RE = /\b(quita(?:r|le|les|me)?|resta(?:r|le|les|me)?|descuenta(?:le|les)?|descontar|penaliza(?:r)?)\b/;
+
 /** Convierte "treinta y cinco", "menos doce", "ciento veinte" o "1.000" en número. */
 export function parseNumberWords(text: string): number | null {
   const rawTrim = text.trim();
+  if (!rawTrim) return null;
   const negWord = /^(menos|negativo)\b/i.test(norm(rawTrim));
   const digits = rawTrim.replace(/(\d)[.](\d{3})\b/g, '$1$2').match(/-?\d+(?:[.,]\d+)?/);
   if (digits) {
@@ -64,43 +68,36 @@ export function parseNumberWords(text: string): number | null {
       current = (current || 1) * 1000;
       total += current;
       current = 0;
-    } else current += v;
+    } else {
+      current += v;
+    }
   }
   if (!found) return null;
   const res = total + current;
   return negWord ? -res : res;
 }
 
-const NUMBER_WORD = Object.keys(UNITS).join('|');
-const NUM_CORE_SOURCE = `(?:\d+(?:[.,]\d+)?|(?:\b(?:${NUMBER_WORD})\b(?:\s+y)?\s*)+)`;
-const SIGNED_NUM_RE = new RegExp(
-  `(?:(-)\s*|(menos\s+|negativo\s+))?(${NUM_CORE_SOURCE})`,
-);
 const UNIT_RE = /\b(puntos?|pts|euros?|€|victorias?|fichas?|manos?|pilis?|cabezas?)\b/g;
 
-/** Limpia prefijos como "al jugador X", "a la jugadora Y", "para Z", "asl jugador T" (tolerando erratas de voz). */
 function cleanPlayerChunk(chunk: string): string {
   return chunk
     .replace(UNIT_RE, ' ')
     .replace(
-      /\b(apunta(?:r|le|les|me)?|anota(?:r|le|les|me)?|pon(?:er|le|les)?|suma(?:r|le|les)?|resta(?:r|le|les)?|quita(?:r|le|les)?|da(?:r|le|les)?|para|con|de|del|a|al|asl|el|la|los|las|jugador(?:a|es|as)?)\b/g,
+      /\b(apunta(?:r|le|les|me)?|anota(?:r|le|les|me)?|pon(?:er|le|les)?|suma(?:r|le|les)?|resta(?:r|le|les|me)?|quita(?:r|le|les|me)?|descuenta(?:le|les)?|descontar|penaliza(?:r)?|da(?:r|le|les)?|para|con|de|del|a|al|asl|el|la|los|las|tal|jugador(?:a|es|as)?)\b/g,
       ' ',
     )
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-/** Divide una lista hablada/escrita de varios jugadores: "al jugador Ana y al jugador Luis, y asl jugador T" -> ["ana", "luis", "t"] */
 export function splitPlayerList(rawSegment: string): string[] {
-  // Normalizamos separadores: comas, " y ", " e ", " tambiena "
   const parts = rawSegment
-    .split(/(?:,|\s+y\s+|\s+e\s+|\s+tambien\s+)/i)
+    .split(/(?:,|\s+y\s+|\s+e\s+|\s+o\s+|\s+tambien\s+)/i)
     .map((p) => cleanPlayerChunk(norm(p)))
     .filter(Boolean);
   return Array.from(new Set(parts));
 }
 
-/** Busca el juego cuyo nombre o alias aparece en el texto (el más largo gana). */
 export function findGame(text: string, games: Game[]): { game: Game; matched: string } | null {
   const t = ` ${norm(text)} `;
   let best: { game: Game; matched: string } | null = null;
@@ -108,56 +105,161 @@ export function findGame(text: string, games: Game[]): { game: Game; matched: st
     for (const cand of [g.name, ...(g.aliases ?? [])]) {
       const c = norm(cand);
       if (!c) continue;
-      if (t.includes(` ${c} `) && (!best || c.length > best.matched.length)) best = { game: g, matched: c };
+      if (t.includes(` ${c} `) && (!best || c.length > best.matched.length)) {
+        best = { game: g, matched: c };
+      }
     }
   }
   return best;
 }
 
-/** Extrae el número con signo de una cadena raw/normalizada (conservando el signo '-' si venía con dígitos). */
-function extractSignedNumber(rawInput: string): { value: number; before: string; after: string } | null {
-  // Normalizamos letras y tildes pero preservamos el guion '-' delante de dígitos y comas/separadores para listas
+interface ExtractedNumber {
+  value: number;
+  isSubtractVerb: boolean;
+  before: string;
+  after: string;
+}
+
+function extractSignedNumber(rawInput: string): ExtractedNumber | null {
   const soft = rawInput
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/(\d)[.](\d{3})\b/g, '$1$2');
 
-  // Preferir el número que va seguido de la unidad ("puntos", "euros"...) o, si no hay unidad, el último número de la frase
-  // (para que nombres como "Jugador 1" o juegos como "Flip 7" no roben el número de puntos).
-  const globalRe = new RegExp(
-    `(?:(-)\s*|\b(menos|negativo)\s+)?(${NUM_CORE_SOURCE})(?:\s*(puntos?|pts|euros?|€|victorias?|fichas?|manos?|pilis?|cabezas?)\b)?`,
-    'gi',
-  );
+  const tokenRe = /-?\d+(?:[.,]\d+)?|[a-zñ€]+/g;
+  const tokens: { text: string; start: number; end: number }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(soft)) !== null) {
+    tokens.push({ text: m[0], start: m.index, end: m.index + m[0].length });
+  }
 
-  const matches = [...soft.matchAll(globalRe)].filter((m) => {
-    const numTxt = (m[3] ?? '').trim();
-    if (!numTxt) return false;
-    // Evitar capturar el número que forma parte del nombre de un juego conocido como "flip 7" o "7 wonders" cuando hay otro número
-    return parseNumberWords(numTxt) !== null;
-  });
+  interface Candidate {
+    value: number;
+    hasExplicitMinus: boolean;
+    hasUnitAfter: boolean;
+    startIdx: number;
+    endIdx: number;
+  }
 
-  if (!matches.length) return null;
+  const candidates: Candidate[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const tok = tokens[i];
+    let hasMinus = false;
+    let numStart = tok.start;
+    let cursor = i;
 
-  // Priorizar el que tenga unidad explícita ("puntos"); si varios o ninguno, elegir el último (en español los puntos suelen ir al final o tras el verbo)
-  const withUnit = matches.filter((m) => Boolean(m[4]));
-  const chosen = withUnit.length ? withUnit[withUnit.length - 1] : matches[matches.length - 1];
+    if (tok.text === 'menos' || tok.text === 'negativo') {
+      if (i + 1 < tokens.length) {
+        const nextTok = tokens[i + 1];
+        if (/^-?\d/.test(nextTok.text) || UNITS[nextTok.text] !== undefined) {
+          hasMinus = true;
+          numStart = tok.start;
+          cursor = i + 1;
+        }
+      }
+    }
 
-  const baseVal = parseNumberWords(chosen[3]);
-  if (baseVal === null) return null;
+    const curTok = tokens[cursor];
+    if (/^-?\d+(?:[.,]\d+)?$/.test(curTok.text)) {
+      const prefixSlice = soft.slice(Math.max(0, curTok.start - 3), curTok.start);
+      const looseMinus = /-\s*$/.test(prefixSlice);
+      if (looseMinus && !hasMinus) {
+        hasMinus = true;
+        numStart = curTok.start - (prefixSlice.match(/-\s*$/)?.[0].length ?? 0);
+      }
+      const rawNum = Number(curTok.text.replace(',', '.'));
+      if (curTok.text.startsWith('-')) hasMinus = true;
+      let numEnd = curTok.end;
+      let nextIdx = cursor + 1;
+      let hasUnit = false;
+      if (nextIdx < tokens.length && UNIT_WORDS.has(tokens[nextIdx].text)) {
+        hasUnit = true;
+        numEnd = tokens[nextIdx].end;
+        nextIdx += 1;
+      }
+      candidates.push({
+        value: Math.abs(rawNum),
+        hasExplicitMinus: hasMinus,
+        hasUnitAfter: hasUnit,
+        startIdx: numStart,
+        endIdx: numEnd,
+      });
+      i = nextIdx;
+      continue;
+    }
 
-  const isNeg = Boolean(chosen[1]) || Boolean(chosen[2]);
-  const start = chosen.index ?? 0;
-  const end = start + chosen[0].length;
-  const before = soft.slice(0, start);
-  const after = soft.slice(end);
-  const restaVerb = /\b(resta(?:r|le|les)?|quita(?:r|le|les)?)\b/.test(before);
+    if (UNITS[curTok.text] !== undefined) {
+      let total = 0;
+      let current = 0;
+      let j = cursor;
+      let lastNumTokEnd = curTok.end;
+      while (j < tokens.length) {
+        const w = tokens[j].text;
+        if (w === 'y') {
+          if (j + 1 < tokens.length && UNITS[tokens[j + 1].text] !== undefined) {
+            j += 1;
+            continue;
+          }
+          break;
+        }
+        const v = UNITS[w];
+        if (v === undefined) break;
+        if (v === 1000) {
+          current = (current || 1) * 1000;
+          total += current;
+          current = 0;
+        } else {
+          current += v;
+        }
+        lastNumTokEnd = tokens[j].end;
+        j += 1;
+      }
+      const val = total + current;
+      let hasUnit = false;
+      let numEnd = lastNumTokEnd;
+      if (j < tokens.length && UNIT_WORDS.has(tokens[j].text)) {
+        hasUnit = true;
+        numEnd = tokens[j].end;
+        j += 1;
+      }
+      candidates.push({
+        value: val,
+        hasExplicitMinus: hasMinus,
+        hasUnitAfter: hasUnit,
+        startIdx: numStart,
+        endIdx: numEnd,
+      });
+      i = j;
+      continue;
+    }
 
-  const finalValue = isNeg || restaVerb ? -Math.abs(baseVal) : baseVal;
-  return { value: finalValue, before, after };
+    i += 1;
+  }
+
+  if (!candidates.length) return null;
+
+  const withUnits = candidates.filter((c) => c.hasUnitAfter);
+  const chosen = withUnits.length ? withUnits[withUnits.length - 1] : candidates[candidates.length - 1];
+
+  const before = soft.slice(0, chosen.startIdx);
+  const after = soft.slice(chosen.endIdx);
+  const isSubtractVerb = SUBTRACT_VERB_RE.test(before) || SUBTRACT_VERB_RE.test(after);
+  const isNegative = chosen.hasExplicitMinus || isSubtractVerb;
+
+  return {
+    value: isNegative ? -Math.abs(chosen.value) : chosen.value,
+    isSubtractVerb,
+    before,
+    after,
+  };
 }
 
-// ------------------------------------------------------------ Motor de Reglas Personalizadas del Usuario
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function matchCustomRule(
   rawInput: string,
   rule: CustomVoiceRule,
@@ -165,7 +267,6 @@ function matchCustomRule(
 ): VoiceCommand | null {
   if (!rule.enabled || !rule.phrase.trim()) return null;
 
-  // Preparamos expresión regular a partir de la frase del usuario con comodines {jugador}, {jugadores}, {puntos}, {juego}
   const rawTemplate = rule.phrase
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -173,17 +274,17 @@ function matchCustomRule(
     .trim();
 
   const tokenOrder: ('jugador' | 'jugadores' | 'puntos' | 'juego')[] = [];
-  const escaped = rawTemplate
-    .replace(/\{(jugador|jugadores|puntos|juego)\}/g, (_full, key) => {
+  const escaped = escapeRegExp(
+    rawTemplate.replace(/\{(jugador|jugadores|puntos|juego)\}/g, (_full, key) => {
       tokenOrder.push(key);
-      return `__TOKEN_${key.toUpperCase()}__`;
-    })
-    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return `TOKENPLACEHOLDER${key.toUpperCase()}END`;
+    }),
+  )
     .replace(/\s+/g, '\\s+')
-    .replace(/__TOKEN_PUNTOS__/g, '(.+?)')
-    .replace(/__TOKEN_JUGADORES__/g, '(.+?)')
-    .replace(/__TOKEN_JUGADOR__/g, '(.+?)')
-    .replace(/__TOKEN_JUEGO__/g, '(.+?)');
+    .replace(/TOKENPLACEHOLDERPUNTOSEND/g, '(.+?)')
+    .replace(/TOKENPLACEHOLDERJUGADORESEND/g, '(.+?)')
+    .replace(/TOKENPLACEHOLDERJUGADOREND/g, '(.+?)')
+    .replace(/TOKENPLACEHOLDERJUEGOEND/g, '(.+?)');
 
   const candidate = rawInput
     .normalize('NFD')
@@ -193,7 +294,7 @@ function matchCustomRule(
     .replace(/[¿?¡!.]+/g, '')
     .trim();
 
-  const re = new RegExp(`^${escaped}(?:\\s+(?:puntos?|pts|euros?))?$`, 'i');
+  const re = new RegExp('^' + escaped + '(?:\\s+(?:puntos?|pts|euros?))?$', 'i');
   const m = candidate.match(re);
   if (!m) return null;
 
@@ -219,6 +320,12 @@ function matchCustomRule(
       return { type: 'who' };
     case 'losing':
       return { type: 'losing' };
+    case 'points_to_win':
+      return { type: 'points_to_win', game: null, playerText: null };
+    case 'leader_gap':
+      return { type: 'leader_gap', game: null };
+    case 'round_info':
+      return { type: 'round_info', game: null };
     case 'all_scores':
       return { type: 'all_scores' };
     case 'undo':
@@ -227,10 +334,17 @@ function matchCustomRule(
       return { type: 'skip' };
     case 'finish':
       return { type: 'finish' };
+    case 'rematch':
+      return { type: 'rematch' };
     case 'summary':
       return { type: 'summary' };
     case 'rules':
       return { type: 'rules' };
+    case 'player_score': {
+      const pText = cleanPlayerChunk(norm(captured.jugador ?? ''));
+      if (!pText) return null;
+      return { type: 'player_score', game: null, playerText: pText };
+    }
     case 'score_all': {
       const pts = resolvePoints();
       if (pts === null) return null;
@@ -242,6 +356,12 @@ function matchCustomRule(
       if (pts === null || !pText) return null;
       return { type: 'score', game: null, playerText: pText, value: pts };
     }
+    case 'subtract_player': {
+      const pts = resolvePoints();
+      const pText = cleanPlayerChunk(norm(captured.jugador ?? ''));
+      if (pts === null || !pText) return null;
+      return { type: 'score', game: null, playerText: pText, value: -Math.abs(pts) };
+    }
     case 'score_multi': {
       const pts = resolvePoints();
       const list = splitPlayerList(captured.jugadores ?? '');
@@ -249,6 +369,15 @@ function matchCustomRule(
       return list.length === 1
         ? { type: 'score', game: null, playerText: list[0], value: pts }
         : { type: 'score_multi', game: null, playerTexts: list, value: pts };
+    }
+    case 'subtract_multi': {
+      const pts = resolvePoints();
+      const list = splitPlayerList(captured.jugadores ?? '');
+      if (pts === null || !list.length) return null;
+      const neg = -Math.abs(pts);
+      return list.length === 1
+        ? { type: 'score', game: null, playerText: list[0], value: neg }
+        : { type: 'score_multi', game: null, playerTexts: list, value: neg };
     }
     case 'create_game': {
       const gText = norm(captured.juego ?? '');
@@ -267,7 +396,6 @@ export function parseCommand(
   const t = norm(cleanedWake);
   if (!t) return { type: 'unknown', text: raw };
 
-  // 1) Evaluar primero los comandos personalizados del usuario (Ajustes › Voz)
   if (userConfig?.customRules?.length) {
     for (const rule of userConfig.customRules) {
       const matched = matchCustomRule(cleanedWake, rule, games);
@@ -278,7 +406,6 @@ export function parseCommand(
   const disabled = new Set<BuiltinCommandId>(userConfig?.disabledBuiltins ?? []);
   const allow = (id: BuiltinCommandId) => !disabled.has(id);
 
-  // 2) Órdenes directas de control y consulta
   if (allow('undo') && /^(deshac|deshaz|borra (la )?ultima|anula (la )?ultima)/.test(t)) {
     return { type: 'undo' };
   }
@@ -287,6 +414,9 @@ export function parseCommand(
   }
   if (allow('finish') && /^(finaliza|termina|acaba|cierra)(r)?( la)? partida/.test(t)) {
     return { type: 'finish' };
+  }
+  if (allow('rematch') && /^(revancha|echamos (la |otra )?revancha|otra partida igual|repetir partida)$/.test(t)) {
+    return { type: 'rematch' };
   }
   if (
     allow('losing') &&
@@ -299,6 +429,54 @@ export function parseCommand(
   if (allow('who') && /quien(?:es)? (gana|va ganando|van ganando|va primero|lidera)/.test(t)) {
     return { type: 'who' };
   }
+
+  // "¿Cuántos puntos faltan para ganar?"
+  if (
+    allow('points_to_win') &&
+    /(?:cuanto(?:s)?\s+(?:[a-z]+\s+)?falta(?:n)?|puntos?\s+falta(?:n)?|que\s+falta\s+para\s+(?:ganar|terminar|acabar|cerrar)|cuanto\s+queda\s+para\s+(?:ganar|terminar|acabar))/.test(
+      t,
+    )
+  ) {
+    const gFound = findGame(cleanedWake, games);
+    let rest = t;
+    if (gFound) rest = ` ${rest} `.replace(` ${gFound.matched} `, ' ');
+    rest = rest
+      .replace(UNIT_RE, ' ')
+      .replace(
+        /\b(cuantos?|cuantas?|le|les|falta|faltan|queda|quedan|para|ganar|terminar|acabar|cerrar|llegar|la|partida|el|juego|en|a|al|jugador(?:a)?|quien)\b/g,
+        ' ',
+      )
+      .replace(/\s+/g, ' ')
+      .trim();
+    return {
+      type: 'points_to_win',
+      game: gFound?.game ?? null,
+      playerText: rest || null,
+    };
+  }
+
+  // Ventaja del líder
+  if (
+    allow('leader_gap') &&
+    /(?:(?:de|por)\s+cuanto(?:s)?\s+(?:puntos?\s+)?gana|(?:que|cual\s+es\s+la)\s+(?:diferencia|ventaja)|cuanta\s+ventaja\s+(?:lleva|saca|tiene))/.test(
+      t,
+    )
+  ) {
+    const gFound = findGame(cleanedWake, games);
+    return { type: 'leader_gap', game: gFound?.game ?? null };
+  }
+
+  // ¿A quién le toca? / ¿Por qué ronda vamos?
+  if (
+    allow('round_info') &&
+    /(?:a\s+quien\s+le\s+toca|de\s+quien\s+es\s+el\s+turno|quien\s+tira|(?:en|por)\s+que\s+ronda\s+vamos|que\s+ronda\s+es)/.test(
+      t,
+    )
+  ) {
+    const gFound = findGame(cleanedWake, games);
+    return { type: 'round_info', game: gFound?.game ?? null };
+  }
+
   if (
     allow('all_scores') &&
     /(?:(?:dime|lee(?:me)?|canta(?:me)?|di|cual es|como va(?:n)?)\s+(?:la\s+|las\s+)?(?:puntuacion(?:es)?|puntos|marcador|clasificacion)\s+(?:de\s+)?todos(?:\s+los\s+jugadores)?|(?:puntuacion(?:es)?|puntos)\s+de\s+todos(?:\s+los\s+jugadores)?|como\s+vamos\s+todos)/.test(
@@ -307,6 +485,23 @@ export function parseCommand(
   ) {
     return { type: 'all_scores' };
   }
+
+  // "¿Cuántos puntos lleva <Jugador>?"
+  if (allow('player_score')) {
+    const ps = t.match(
+      /^(?:cuantos?\s+(?:puntos?|euros?|victorias?|fichas?)\s+(?:tiene|lleva)|cuanto\s+(?:tiene|lleva)|como\s+va)\s+(.+)$/,
+    );
+    if (ps && !/\btodos\b/.test(ps[1])) {
+      const gFound = findGame(ps[1], games);
+      let pRaw = ps[1];
+      if (gFound) pRaw = ` ${pRaw} `.replace(` ${gFound.matched} `, ' ');
+      const pClean = cleanPlayerChunk(pRaw);
+      if (pClean) {
+        return { type: 'player_score', game: gFound?.game ?? null, playerText: pClean };
+      }
+    }
+  }
+
   if (allow('summary') && /^(resumen|clasificacion|marcador)$/.test(t)) {
     return { type: 'summary' };
   }
@@ -314,7 +509,6 @@ export function parseCommand(
     return { type: 'rules' };
   }
 
-  // 3) Crear partida
   if (allow('create')) {
     const create = t.match(
       /^(?:crea(?:me|r)?|nueva|empieza|empezar|inicia(?:r)?|vamos a jugar|juguemos)(?: una)?(?: nueva)?(?: partida)?(?: de| a| al)? (.+)$/,
@@ -334,33 +528,41 @@ export function parseCommand(
     }
   }
 
-  // 4) Comandos con puntuación numérica (todos los jugadores / múltiples jugadores / un jugador)
-  // Si hay nombre de juego en la frase, lo detectamos y retiramos antes de extraer los puntos
-  // (para que juegos con número en el nombre, como "Flip 7", no confundan al extractor).
   let workingRaw = cleanedWake;
   const gameFound = findGame(workingRaw, games);
   if (gameFound) {
-    const gameWords = gameFound.matched.split(' ').map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\s,!.]*');
-    workingRaw = workingRaw.replace(new RegExp(`\b${gameWords}\b`, 'i'), ' ');
+    const softWork = workingRaw.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const pattern = gameFound.matched
+      .split(' ')
+      .map((w) => escapeRegExp(w))
+      .join('[\\s,!.]*');
+    const gameRe = new RegExp('(?:^|[^a-z0-9ñ])(' + pattern + ')(?=$|[^a-z0-9ñ])', 'i');
+    const gm = gameRe.exec(softWork);
+    if (gm && gm[1]) {
+      const gStart = gm.index + gm[0].indexOf(gm[1]);
+      workingRaw = workingRaw.slice(0, gStart) + ' ' + workingRaw.slice(gStart + gm[1].length);
+    }
   }
 
   const numInfo = extractSignedNumber(workingRaw);
   if (numInfo) {
+    if (numInfo.isSubtractVerb && !allow('subtract')) {
+      return { type: 'unknown', text: raw };
+    }
+
     const combinedRestRaw = `${numInfo.before} , ${numInfo.after}`;
     const normRest = norm(combinedRestRaw);
 
-    // 4a) "apunta X puntos a todos los jugadores" / "a todos X puntos"
     if (
-      allow('score_all') &&
+      (numInfo.isSubtractVerb ? allow('subtract') : allow('score_all')) &&
       /\b(?:a\s+|para\s+)?todos(?:\s+los\s+jugadores)?\b/.test(normRest)
     ) {
       return { type: 'score_all', game: gameFound?.game ?? null, value: numInfo.value };
     }
 
-    // 4b) Extraer lista de destinatarios (1 o N jugadores separados por coma / "y" / "e")
     const candidates = splitPlayerList(combinedRestRaw);
 
-    if (candidates.length >= 2 && allow('score_multi')) {
+    if (candidates.length >= 2 && (numInfo.isSubtractVerb ? allow('subtract') : allow('score_multi'))) {
       return {
         type: 'score_multi',
         game: gameFound?.game ?? null,
@@ -369,8 +571,7 @@ export function parseCommand(
       };
     }
 
-    if (candidates.length >= 1 && allow('score')) {
-      // Si score_multi estaba desactivado o solo había un jugador
+    if (candidates.length >= 1 && (numInfo.isSubtractVerb ? allow('subtract') : allow('score'))) {
       const single = cleanPlayerChunk(normRest);
       if (single) {
         return {
@@ -386,7 +587,6 @@ export function parseCommand(
   return { type: 'unknown', text: raw };
 }
 
-/** Busca un jugador por nombre aproximado (sin tildes; también por prefijo o miembro de equipo). */
 export function matchName<T extends { name: string }>(text: string, items: T[]): T | null {
   const t = norm(text);
   if (!t) return null;

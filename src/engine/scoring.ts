@@ -32,7 +32,11 @@ export function computeTotals(match: MatchDoc, rounds: Round[] = match.rounds): 
   return totals;
 }
 
-export function computeRanking(match: MatchDoc, totals = computeTotals(match)): RankingRow[] {
+export function computeRanking(
+  match: MatchDoc,
+  totals = computeTotals(match),
+  prevPositions?: Map<string, number> | null,
+): RankingRow[] {
   const high = match.settings.win_condition === 'high';
   const order = match.players.map((p, i) => ({ id: p.id, i, total: totals[p.id] }));
   order.sort((a, b) => (high ? b.total - a.total : a.total - b.total) || a.i - b.i);
@@ -40,7 +44,9 @@ export function computeRanking(match: MatchDoc, totals = computeTotals(match)): 
   order.forEach((o, idx) => {
     const prev = rows[idx - 1];
     const position = prev && prev.total === o.total ? prev.position : idx + 1;
-    rows.push({ player_id: o.id, total: o.total, position });
+    const prevPos = prevPositions?.get(o.id);
+    const delta = prevPos !== undefined ? prevPos - position : null;
+    rows.push({ player_id: o.id, total: o.total, position, delta });
   });
   return rows;
 }
@@ -167,10 +173,16 @@ export function computeChart(match: MatchDoc): ChartPoint[] {
 export function viewMatch(match: MatchDoc): MatchView {
   const totals = computeTotals(match);
   const open = openRound(match);
+  let prevPositions: Map<string, number> | null = null;
+  if (match.rounds.length >= 2) {
+    const prevTotals = computeTotals(match, match.rounds.slice(0, -1));
+    const prevRank = computeRanking(match, prevTotals, null);
+    prevPositions = new Map(prevRank.map((r) => [r.player_id, r.position]));
+  }
   return {
     ...match,
     totals,
-    ranking: computeRanking(match, totals),
+    ranking: computeRanking(match, totals, prevPositions),
     current_round: currentRoundNumber(match),
     current_player_id: currentPlayerId(match),
     round_complete: !open,
