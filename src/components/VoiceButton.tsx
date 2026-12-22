@@ -6,13 +6,14 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { keys } from '../hooks/queries';
-import { AI_PROVIDERS, answerGameRuleQuestionSmart } from '../lib/ai';
+import { AI_PROVIDERS, answerCardsDealtSmart, answerGameRuleQuestionSmart, explainHowToPlaySimpleSmart } from '../lib/ai';
 import { api } from '../lib/api';
 import {
   emitPanel,
   getRecognition,
   isSpeechRecognitionSupported,
   speak,
+  stopSpeaking,
   translateMicError,
   unlockAudioOutput,
 } from '../lib/speech';
@@ -20,7 +21,7 @@ import type { Game, Match, MatchPlayer, Player } from '../lib/types';
 import { DICE_FACE_BY_KEY } from '../engine/dice';
 import { useAppearance } from '../lib/themes';
 import { TV_VOICE_TRIGGER_EVENT } from '../lib/tvRemote';
-import { cn, fmt, joinNames } from '../lib/utils';
+import { cn, fmt, gameRule, joinNames } from '../lib/utils';
 import { matchName, parseCommand } from '../lib/voice';
 import {
   DEFAULT_VOICE_CONFIG,
@@ -31,6 +32,34 @@ import {
 } from '../lib/voiceConfig';
 
 const ORDINALS = ['Primero', 'Segundo', 'Tercero', 'Cuarto', 'Quinto', 'Sexto', 'Séptimo', 'Octavo'];
+
+function buildSheetRulesReadout(g: Game): { speechText: string; displayText: string } {
+  const speechBlocks: string[] = [`Reglas de ${g.name}.`];
+  const displayBlocks: string[] = [];
+
+  if (g.setup?.length) {
+    speechBlocks.push(`Preparación: ${g.setup.map((s, i) => `Paso ${i + 1}: ${s.replace(/\.$/, '')}.`).join(' ')}`);
+    displayBlocks.push(`PREPARACIÓN:\n${g.setup.map((s, i) => `${i + 1}. ${s}`).join('\n')}`);
+  }
+  if (g.rules?.length) {
+    speechBlocks.push(
+      `Cómo se juega, paso a paso: ${g.rules.map((s, i) => `Paso ${i + 1}: ${s.replace(/\.$/, '')}.`).join(' ')}`,
+    );
+    displayBlocks.push(`CÓMO SE JUEGA, PASO A PASO:\n${g.rules.map((s, i) => `${i + 1}. ${s}`).join('\n')}`);
+  }
+  if (g.scoring_notes?.length) {
+    speechBlocks.push(`Puntuación: ${g.scoring_notes.map((s) => `${s.replace(/\.$/, '')}.`).join(' ')} En Fun Party: ${gameRule(g)}`);
+    displayBlocks.push(`PUNTUACIÓN:\n${g.scoring_notes.map((s) => `• ${s}`).join('\n')}\n• En Fun Party: ${gameRule(g)}`);
+  } else {
+    speechBlocks.push(`Puntuación en Fun Party: ${gameRule(g)}`);
+    displayBlocks.push(`PUNTUACIÓN:\n• ${gameRule(g)}`);
+  }
+
+  return {
+    speechText: speechBlocks.join(' '),
+    displayText: displayBlocks.join('\n\n'),
+  };
+}
 
 function findSeatByText(playerText: string, players: MatchPlayer[]): MatchPlayer | null {
   return (
@@ -215,6 +244,93 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
       };
 
       switch (cmd.type) {
+        case 'how_to_play': {
+          const fallbackGame =
+            (routeGameId ? games.find((g) => g.id === routeGameId) : null) ??
+            (current ? games.find((g) => g.id === current.game_id) : null) ??
+            null;
+          const targetGame = cmd.game ?? fallbackGame;
+          if (!targetGame) {
+            throw new Error(
+              cmd.gameHint
+                ? `No encuentro el juego «${cmd.gameHint}» en tu catálogo.`
+                : 'Dime el nombre del juego (ej. «¿Cómo se juega a Jungo?»).',
+            );
+          }
+          setAiRuleAnswer(null);
+          const { answer, providerLabel } = await explainHowToPlaySimpleSmart(targetGame);
+          setAiRuleAnswer({
+            gameName: targetGame.name,
+            question: `¿Cómo se juega a ${targetGame.name}?`,
+            answer,
+            providerLabel,
+          });
+          setOpen(true);
+          setText('');
+          setHeard('');
+          say(answer);
+          return;
+        }
+
+        case 'cards_dealt': {
+          const fallbackGame =
+            (routeGameId ? games.find((g) => g.id === routeGameId) : null) ??
+            (current ? games.find((g) => g.id === current.game_id) : null) ??
+            null;
+          const targetGame = cmd.game ?? fallbackGame;
+          if (!targetGame) {
+            throw new Error(
+              cmd.gameHint
+                ? `No encuentro el juego «${cmd.gameHint}» en tu catálogo.`
+                : 'Dime el nombre del juego (ej. «¿Cuántas cartas se reparten en el juego UNO?»).',
+            );
+          }
+          setAiRuleAnswer(null);
+          const { answer, providerLabel } = await answerCardsDealtSmart(targetGame);
+          setAiRuleAnswer({
+            gameName: targetGame.name,
+            question: `¿Cuántas cartas se reparten en ${targetGame.name}?`,
+            answer,
+            providerLabel,
+          });
+          setOpen(true);
+          setText('');
+          setHeard('');
+          say(answer);
+          return;
+        }
+
+        case 'read_rules': {
+          const fallbackGame =
+            (routeGameId ? games.find((g) => g.id === routeGameId) : null) ??
+            (current ? games.find((g) => g.id === current.game_id) : null) ??
+            null;
+          const targetGame = cmd.game ?? fallbackGame;
+          if (!targetGame) {
+            throw new Error(
+              cmd.gameHint
+                ? `No encuentro el juego «${cmd.gameHint}» en tu catálogo.`
+                : 'Dime el nombre del juego (ej. «Léeme las reglas de Virus»).',
+            );
+          }
+          if (!targetGame.setup?.length && !targetGame.rules?.length && !targetGame.scoring_notes?.length) {
+            throw new Error(`La ficha de ${targetGame.name} aún no tiene reglas escritas.`);
+          }
+          const { speechText, displayText } = buildSheetRulesReadout(targetGame);
+          setAiRuleAnswer({
+            gameName: targetGame.name,
+            question: `Lectura completa de la ficha de ${targetGame.name}`,
+            answer: displayText,
+            providerLabel: 'Lectura de ficha',
+          });
+          setOpen(true);
+          setText('');
+          setHeard('');
+          // Al pedir expresamente "Léeme las reglas...", forzamos lectura por voz aunque el TTS rápido estuviera silenciado
+          speak(speechText, { enabled: true, rate: voiceCfg.ttsRate });
+          return;
+        }
+
         case 'rule_question': {
           const fallbackGame =
             (routeGameId ? games.find((g) => g.id === routeGameId) : null) ??
@@ -655,6 +771,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
   }
 
   function closeModal() {
+    stopSpeaking();
     try {
       recRef.current?.abort();
     } catch {
@@ -674,6 +791,8 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
     setVoiceCfg(next);
     if (next.ttsEnabled) {
       speak('Respuestas por voz activadas', { enabled: true, rate: next.ttsRate });
+    } else {
+      stopSpeaking();
     }
   }
 
@@ -808,7 +927,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
                   </button>
                 </form>
                 <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
-                  Ejemplos: «Duda: ¿qué pasa si empatamos?» · «En el juego UNO, ¿puedo tirar un +4?» · «Quita 15 puntos a Pablo» ·{' '}
+                  Ejemplos: «¿Cómo se juega a Jungo?» · «¿Cuántas cartas se reparten en el juego UNO?» · «Léeme las reglas de Virus» ·{' '}
                   <Link to="/ajustes?tab=voz" onClick={closeModal} className="text-violet-300 underline">
                     Personalizar comandos
                   </Link>

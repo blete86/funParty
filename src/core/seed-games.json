@@ -784,9 +784,9 @@
     "manufacturer": "Cocktail Games",
     "objective": "Ser el primero en conseguir 3 tríos de cartas iguales (o el trío de 7).",
     "setup": [
-      "Baraja las 36 cartas (1-12 ×3).",
-      "Reparte según el número de jugadores y deja el resto boca abajo en el centro.",
-      "Cada jugador ordena su mano de menor a mayor."
+      "Baraja las 36 cartas (números del 1 al 12 repetidos 3 veces).",
+      "Reparte según jugadores: 3 jug. → 9 cartas (9 al centro), 4 jug. → 7 cartas (8 al centro), 5 jug. → 6 cartas (6 al centro), 6 jug. → 5 cartas (6 al centro).",
+      "Cada jugador ordena su mano de menor a mayor sin enseñarla."
     ],
     "scoring_notes": [
       "Gana la ronda quien consiga 3 tríos o el trío de 7.",

@@ -13,11 +13,16 @@ interface WakeLockSentinelLike {
 /**
  * Protección de pantalla encendida + Ahorro negro OLED:
  * - Solo existe y actúa cuando se está jugando una partida activa (`matchActive === true` en ruta `/partida/...`).
- * - Registra cualquier interacción real en fase de captura (`touchstart`, `touchmove`, `pointerdown`, `pointermove`,
- *   `scroll`, `wheel`, `click`, `keydown`) con marca de tiempo exacta `lastActivityRef` para que jamás se ponga en negro
- *   si se ha tocado o desplazado la pantalla recientemente (incluso dentro de modales con `stopPropagation`).
+ * - Si `suspendDim` es true (p. ej. mientras consultas Cartas especiales, Normas o PDF), pausa el apagado a negro
+ *   para que nunca oscurezca la pantalla mientras lees.
  */
-export function WakeScreenToggle({ matchActive }: { matchActive: boolean }) {
+export function WakeScreenToggle({
+  matchActive,
+  suspendDim = false,
+}: {
+  matchActive: boolean;
+  suspendDim?: boolean;
+}) {
   const prefs = useDisplayPrefs();
   const location = useLocation();
   const isPlayingActiveMatch = matchActive && location.pathname.startsWith('/partida/');
@@ -28,10 +33,19 @@ export function WakeScreenToggle({ matchActive }: { matchActive: boolean }) {
   const sentinelRef = useRef<WakeLockSentinelLike | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
   const dimmedRef = useRef<boolean>(false);
+  const suspendDimRef = useRef<boolean>(suspendDim);
 
   useEffect(() => {
     dimmedRef.current = dimmed;
   }, [dimmed]);
+
+  useEffect(() => {
+    suspendDimRef.current = suspendDim;
+    lastActivityRef.current = Date.now();
+    if (suspendDim) {
+      setDimmed(false);
+    }
+  }, [suspendDim]);
 
   const acquireWakeLock = useCallback(async () => {
     try {
@@ -55,7 +69,6 @@ export function WakeScreenToggle({ matchActive }: { matchActive: boolean }) {
     sentinelRef.current = null;
   }, []);
 
-  // Adquirir o soltar WakeLock según estemos jugando una partida activa
   useEffect(() => {
     if (enabled && isPlayingActiveMatch) {
       lastActivityRef.current = Date.now();
@@ -70,7 +83,6 @@ export function WakeScreenToggle({ matchActive }: { matchActive: boolean }) {
     };
   }, [enabled, isPlayingActiveMatch, acquireWakeLock, releaseWakeLock]);
 
-  // Detector preciso de actividad en fase de captura + comprobación periódica de tiempo real transcurrido
   useEffect(() => {
     if (!enabled || !isPlayingActiveMatch) {
       setDimmed(false);
@@ -112,6 +124,11 @@ export function WakeScreenToggle({ matchActive }: { matchActive: boolean }) {
     document.addEventListener('visibilitychange', onVis);
 
     const checkInterval = setInterval(() => {
+      if (suspendDimRef.current) {
+        lastActivityRef.current = Date.now();
+        if (dimmedRef.current) setDimmed(false);
+        return;
+      }
       if (prefs.oledDimSeconds <= 0 || dimmedRef.current) return;
       const idleMs = Date.now() - lastActivityRef.current;
       if (idleMs >= prefs.oledDimSeconds * 1000) {
@@ -155,6 +172,7 @@ export function WakeScreenToggle({ matchActive }: { matchActive: boolean }) {
       </button>
 
       {dimmed &&
+        !suspendDim &&
         createPortal(
           <div
             role="button"

@@ -1,5 +1,5 @@
 /** Funciones de IA de alto nivel con rotación automática entre proveedores configurados. */
-import { AI_PROMPT, buildRulesQaPrompt, parseJsonObject } from '../../core/ai-prompt';
+import { AI_PROMPT, buildCardsDealtPrompt, buildHowToPlaySimplePrompt, buildRulesQaPrompt, parseJsonObject } from '../../core/ai-prompt';
 import type { Game } from '../types';
 import {
   AI_CONFIG_EVENT,
@@ -170,4 +170,87 @@ export async function answerGameRuleQuestionSmart(
     }
   }
   throw new AiError('other', errors.join(' · ') || 'No se pudo obtener respuesta de la IA.');
+}
+
+
+export function buildLocalSimpleSummaryFallback(game: Game): string {
+  const parts: string[] = [];
+  if (game.objective) parts.push(`En ${game.name}, el objetivo es: ${game.objective.replace(/\.$/, '')}.`);
+  else if (game.description) parts.push(`${game.name}: ${game.description.replace(/\.$/, '')}.`);
+  if (game.setup?.[0]) parts.push(`Para empezar: ${game.setup[0].replace(/\.$/, '')}.`);
+  if (game.rules?.length) {
+    parts.push(game.rules.slice(0, 3).map((r) => r.replace(/\.$/, '')).join('. ') + '.');
+  }
+  return parts.join(' ') || `Aún no hay reglas guardadas en la ficha de ${game.name}.`;
+}
+
+export function buildLocalCardsDealtAnswer(game: Game): string {
+  const rangeTxt =
+    game.min_players === game.max_players
+      ? `para ${game.min_players} jugadores`
+      : `de ${game.min_players} a ${game.max_players} jugadores`;
+
+  if (game.mode === 'dice_matrix') {
+    return `${game.name} es un juego ${rangeTxt} y no usa cartas: se juega con 5 dados de póker y un cubilete.`;
+  }
+
+  const dealLines = [...(game.setup ?? []), ...(game.rules ?? [])].filter((line) =>
+    /\b(reparte(?:n|s)?|repartir|coge(?:n)?|recibe(?:n)?|cartas?|fichas?|mano|boca abajo|boca arriba)\b/i.test(line),
+  );
+
+  if (dealLines.length > 0) {
+    const cleanDeal = dealLines
+      .slice(0, 2)
+      .map((s) => s.trim().replace(/\.$/, ''))
+      .join('. ');
+    return `${game.name} es un juego ${rangeTxt}. ${cleanDeal}.`;
+  }
+
+  return `${game.name} es para ${rangeTxt}.${game.setup?.[0] ? ` ${game.setup[0]}` : ''}`;
+}
+
+export async function explainHowToPlaySimpleSmart(
+  game: Game,
+  fetchImpl?: typeof fetch,
+): Promise<{ answer: string; providerLabel: string }> {
+  const configs = getActiveAiConfigs(undefined, { requireWorkerForNvidia: true });
+  if (configs.length > 0) {
+    const { system, prompt } = buildHowToPlaySimplePrompt(game);
+    for (const cfg of configs) {
+      try {
+        const raw = await callAi(cfg, { system, prompt, json: false, maxTokens: 650, timeoutMs: 24_000 }, fetchImpl);
+        const clean = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^["'«]|["'»]$/g, '').trim();
+        if (clean) {
+          return { answer: clean, providerLabel: AI_PROVIDERS[cfg.provider].label };
+        }
+      } catch {
+        // siguiente proveedor o respaldo local
+      }
+    }
+  }
+  return { answer: buildLocalSimpleSummaryFallback(game), providerLabel: 'Ficha local' };
+}
+
+export async function answerCardsDealtSmart(
+  game: Game,
+  fetchImpl?: typeof fetch,
+): Promise<{ answer: string; providerLabel: string }> {
+  const localText = buildLocalCardsDealtAnswer(game);
+  // Si la ficha ya menciona explícitamente un número de cartas/fichas en Preparación, podemos usar IA si está activa para redactarlo natural o devolver el dato verificado al instante
+  const configs = getActiveAiConfigs(undefined, { requireWorkerForNvidia: true });
+  if (configs.length > 0) {
+    const { system, prompt } = buildCardsDealtPrompt(game);
+    for (const cfg of configs) {
+      try {
+        const raw = await callAi(cfg, { system, prompt, json: false, maxTokens: 350, timeoutMs: 20_000 }, fetchImpl);
+        const clean = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^["'«]|["'»]$/g, '').trim();
+        if (clean) {
+          return { answer: clean, providerLabel: AI_PROVIDERS[cfg.provider].label };
+        }
+      } catch {
+        // respaldo local
+      }
+    }
+  }
+  return { answer: localText, providerLabel: 'Ficha oficial' };
 }

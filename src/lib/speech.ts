@@ -157,6 +157,42 @@ export interface SpeakOptions {
   volume?: number;
 }
 
+export function stopSpeaking() {
+  try {
+    if (ttsKeepAliveTimer) {
+      clearInterval(ttsKeepAliveTimer);
+      ttsKeepAliveTimer = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function splitIntoSpeechChunks(text: string, maxLen = 210): string[] {
+  const sentences = text.split(/(?<=[.!?:;])\s+/);
+  const chunks: string[] = [];
+  let cur = '';
+  for (const s of sentences) {
+    const part = s.trim();
+    if (!part) continue;
+    if (!cur) {
+      cur = part;
+    } else if (cur.length + 1 + part.length <= maxLen) {
+      cur += ' ' + part;
+    } else {
+      chunks.push(cur);
+      cur = part;
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks.length ? chunks : [text];
+}
+
 export function speak(text: string, opts: SpeakOptions = {}) {
   try {
     if (opts.enabled === false) return;
@@ -176,52 +212,57 @@ export function speak(text: string, opts: SpeakOptions = {}) {
       ttsKeepAliveTimer = null;
     }
 
-    // Solo cancelar si realmente está hablando o pendiente (cancel() innecesario añade ~400ms de retardo en Android/iOS)
-    if (synth.speaking || synth.pending) {
+    const wasBusy = synth.speaking || synth.pending;
+    if (wasBusy) {
       synth.cancel();
     }
     if (synth.paused) {
       synth.resume();
     }
 
+    const chunks = splitIntoSpeechChunks(clean);
+
     const launch = () => {
-      const u = new SpeechSynthesisUtterance(clean);
       const voice = cachedSpanishVoice ?? pickBestSpanishVoice();
-      if (voice) {
-        u.voice = voice;
-        u.lang = voice.lang || 'es-ES';
-      } else {
-        u.lang = 'es-ES';
-      }
-      u.volume = opts.volume ?? 1;
-      u.rate = opts.rate ?? 1.04;
-      u.pitch = 1;
-
-      // Workaround para Chrome Android/Desktop donde frases largas (como leer clasificación completa) se pausan solas a los ~14s
-      u.onstart = () => {
-        if (ttsKeepAliveTimer) clearInterval(ttsKeepAliveTimer);
-        ttsKeepAliveTimer = setInterval(() => {
-          if (!synth.speaking) {
-            if (ttsKeepAliveTimer) clearInterval(ttsKeepAliveTimer);
-            ttsKeepAliveTimer = null;
-          } else if (synth.paused) {
-            synth.resume();
-          }
-        }, 4000);
-      };
-      u.onend = u.onerror = () => {
-        if (ttsKeepAliveTimer) {
-          clearInterval(ttsKeepAliveTimer);
-          ttsKeepAliveTimer = null;
+      chunks.forEach((chunk, idx) => {
+        const u = new SpeechSynthesisUtterance(chunk);
+        if (voice) {
+          u.voice = voice;
+          u.lang = voice.lang || 'es-ES';
+        } else {
+          u.lang = 'es-ES';
         }
-      };
+        u.volume = opts.volume ?? 1;
+        u.rate = opts.rate ?? 1.04;
+        u.pitch = 1;
 
-      synth.speak(u);
+        if (idx === 0) {
+          u.onstart = () => {
+            if (ttsKeepAliveTimer) clearInterval(ttsKeepAliveTimer);
+            ttsKeepAliveTimer = setInterval(() => {
+              if (!synth.speaking && !synth.pending) {
+                if (ttsKeepAliveTimer) clearInterval(ttsKeepAliveTimer);
+                ttsKeepAliveTimer = null;
+              } else if (synth.paused) {
+                synth.resume();
+              }
+            }, 3500);
+          };
+        }
+        if (idx === chunks.length - 1) {
+          u.onend = u.onerror = () => {
+            if (ttsKeepAliveTimer) {
+              clearInterval(ttsKeepAliveTimer);
+              ttsKeepAliveTimer = null;
+            }
+          };
+        }
+        synth.speak(u);
+      });
       if (synth.paused) synth.resume();
     };
 
-    // Pequeño respiro de 25 ms únicamente si acabamos de hacer cancel(), inmediato en caso contrario
-    if (synth.speaking) setTimeout(launch, 25);
+    if (wasBusy) setTimeout(launch, 30);
     else launch();
   } catch {
     /* la síntesis es opcional */

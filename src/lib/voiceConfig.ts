@@ -30,7 +30,10 @@ export type BuiltinCommandId =
   | 'skip'
   | 'summary'
   | 'rules'
-  | 'rule_question';
+  | 'rule_question'
+  | 'how_to_play'
+  | 'cards_dealt'
+  | 'read_rules';
 
 export type CustomVoiceAction =
   | 'who'
@@ -86,6 +89,36 @@ export interface BuiltinCommandDoc {
 }
 
 export const BUILTIN_VOICE_DOCS: BuiltinCommandDoc[] = [
+  {
+    id: 'how_to_play',
+    title: '¿Cómo se juega a un juego? (resumen sencillo con IA)',
+    syntax: '¿Cómo se juega a <Juego>?',
+    examples: [
+      '¿Cómo se juega a Jungo?',
+      '¿Cómo se juega al Skyjo?',
+      'Explícame cómo se juega a Skull King',
+    ],
+  },
+  {
+    id: 'cards_dealt',
+    title: '¿Cuántas cartas o fichas se reparten?',
+    syntax: '¿Cuántas cartas se reparten en [el juego] <Juego>?',
+    examples: [
+      '¿Cuántas cartas se reparten en el juego Jungo?',
+      '¿Cuántas cartas se reparten en Trio?',
+      '¿Cuántas cartas se dan en UNO?',
+    ],
+  },
+  {
+    id: 'read_rules',
+    title: 'Leer en voz alta la ficha completa de reglas',
+    syntax: 'Léeme las reglas de <Juego>',
+    examples: [
+      'Léeme las reglas de Virus',
+      'Léeme las normas de Exploding Minions',
+      'Lee las reglas de Cabo',
+    ],
+  },
   {
     id: 'rule_question',
     title: 'Consultar dudas del reglamento a la IA',

@@ -77,3 +77,44 @@ export function parseJsonObject(text: string): Record<string, unknown> {
   }
   return value as Record<string, unknown>;
 }
+
+
+export function buildHowToPlaySimplePrompt(game: Game): { system: string; prompt: string } {
+  const pdfExcerpt = (game.rules_pdf_text || '').trim().slice(0, 12000);
+  const system =
+    'Eres un amigo experto explicando un juego de mesa en 30 segundos antes de empezar la partida. Explica en español de España CÓMO SE JUEGA de forma súper sencilla, amena y resumida (máximo 4 o 5 frases cortas y fluidas, sin listas largas ni tecnicismos) para refrescar la memoria rápidamente: cuál es el objetivo, qué haces en tu turno y cómo se gana.';
+
+  const prompt = [
+    `Juego: ${game.name} (${game.min_players} a ${game.max_players} jugadores)`,
+    game.description ? `Resumen: ${game.description}` : '',
+    game.objective ? `Objetivo: ${game.objective}` : '',
+    game.setup?.length ? `Preparación: ${game.setup.join(' ')}` : '',
+    game.rules?.length ? `Cómo se juega: ${game.rules.join(' ')}` : '',
+    game.scoring_notes?.length ? `Puntuación: ${game.scoring_notes.join(' ')}` : '',
+    pdfExcerpt ? `Extracto reglamento: ${pdfExcerpt}` : '',
+    'Explícame cómo se juega de forma sencilla y resumida para recordarlo:',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return { system, prompt };
+}
+
+export function buildCardsDealtPrompt(game: Game): { system: string; prompt: string } {
+  const pdfExcerpt = (game.rules_pdf_text || '').trim().slice(0, 14000);
+  const system =
+    'Eres el árbitro de Fun Party. Responde en español de España en 1 o 2 frases muy claras y directas indicando exactamente CUÁNTAS CARTAS (o fichas) SE REPARTEN a cada jugador al preparar la partida y PARA CUÁNTOS JUGADORES es el juego (detallando si la cantidad cambia según el número de jugadores).';
+
+  const prompt = [
+    `Juego: ${game.name}`,
+    `Rango oficial de jugadores: de ${game.min_players} a ${game.max_players} jugadores.`,
+    game.setup?.length ? `Preparación en la ficha:\n${game.setup.join('\n')}` : '',
+    game.rules?.length ? `Reglas en la ficha:\n${game.rules.join('\n')}` : '',
+    pdfExcerpt ? `Extracto reglamento PDF:\n${pdfExcerpt}` : '',
+    `Pregunta: ¿Cuántas cartas o fichas se reparten en ${game.name} y para cuántos jugadores es?`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return { system, prompt };
+}

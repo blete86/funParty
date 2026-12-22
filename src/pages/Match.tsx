@@ -351,7 +351,7 @@ export default function MatchPage() {
             <p className="mt-1 text-xs text-zinc-400">{matchRule(m)}</p>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-1.5">
-            <WakeScreenToggle matchActive={active} />
+            <WakeScreenToggle matchActive={active} suspendDim={panel !== null || pdfOpen || Boolean(roundEdit)} />
             <CloudSyncButton compact />
             {!isWideShell && <QuickSchemeButton compact />}
             {!isWideShell && <LayoutModeButton compact />}
@@ -361,7 +361,7 @@ export default function MatchPage() {
                 aria-label="Cartas especiales"
                 title="Consultar cartas y componentes especiales"
                 onClick={() => setPanel('cards')}
-                className="flex size-9 items-center justify-center rounded-xl border border-violet-500/45 bg-violet-500/15 text-violet-300 hover:bg-violet-500/25"
+                className="flex size-9 items-center justify-center rounded-xl border border-line-strong bg-surface/70 hover:bg-surface-2"
               >
                 <Layers className="size-4" />
               </button>

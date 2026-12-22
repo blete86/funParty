@@ -28,6 +28,9 @@ export type VoiceCommand =
   | { type: 'score_all'; game: Game | null; value: number }
   | { type: 'score_multi'; game: Game | null; playerTexts: string[]; value: number }
   | { type: 'rule_question'; game: Game | null; gameHint: string | null; question: string }
+  | { type: 'how_to_play'; game: Game | null; gameHint: string | null }
+  | { type: 'cards_dealt'; game: Game | null; gameHint: string | null }
+  | { type: 'read_rules'; game: Game | null; gameHint: string | null }
   | { type: 'unknown'; text: string };
 
 const UNITS: Record<string, number> = {
@@ -432,6 +435,46 @@ export function parseCommand(
 
   const disabled = new Set<BuiltinCommandId>(userConfig?.disabledBuiltins ?? []);
   const allow = (id: BuiltinCommandId) => !disabled.has(id);
+
+  // 0.A) "Léeme las reglas de XXXXX" / "Lee las normas de XXXXX"
+  if (allow('read_rules')) {
+    const readMatch = cleanedWake.match(
+      /^(?:por\s+favor\s+)?(?:leeme|léeme|lee|canta(?:me)?|dime)\s+(?:las\s+|el\s+)?(?:reglas|normas|reglamento|instrucciones)(?:\s+(?:completas?\s+)?(?:de|del|para)(?:\s+(?:el\s+)?juego)?\s+([^?.!]+))?[?.!]*$/i,
+    );
+    if (readMatch) {
+      const hintRaw = (readMatch[1] ?? '').trim();
+      const isAllScores = /\btodos\b/i.test(hintRaw);
+      if (!isAllScores) {
+        const hint = hintRaw || null;
+        const foundG = hint ? findGame(hint, games)?.game ?? matchName(hint, games) : null;
+        return { type: 'read_rules', game: foundG, gameHint: hint };
+      }
+    }
+  }
+
+  // 0.B) "¿Cuántas cartas (o fichas) se reparten en [el juego] XXXX?"
+  if (allow('cards_dealt')) {
+    const dealMatch = cleanedWake.match(
+      /^[¿¡\s]*(?:dime\s+)?(?:cuantas|cuántas|con\s+cuantas|con\s+cuántas)\s+(?:cartas|fichas|naipes)\s+(?:se\s+(?:reparten|dan|entregan|cogen|roban|juegan)|hay\s+que\s+(?:repartir|dar)|empezamos|recibe\s+cada\s+jugador)(?:\s+(?:en|para|a|al|de|del)(?:\s+(?:el\s+)?juego)?\s+([^?¿.!]+))?[?¿.!]*$/i,
+    );
+    if (dealMatch) {
+      const hint = (dealMatch[1] ?? '').trim() || null;
+      const foundG = hint ? findGame(hint, games)?.game ?? matchName(hint, games) : null;
+      return { type: 'cards_dealt', game: foundG, gameHint: hint };
+    }
+  }
+
+  // 0.C) "¿Cómo se juega a XXXX?" / "Explícame cómo se juega a XXXX"
+  if (allow('how_to_play')) {
+    const howMatch = cleanedWake.match(
+      /^[¿¡\s]*(?:por\s+favor\s+)?(?:(?:explicame|explícame|cuentame|cuéntame|dime|recuerdame|recuérdame|resumeme|resúmeme)\s+)?(?:como|cómo)\s+se\s+juega(?:\s+(?:a|al|en|con)(?:\s+(?:el\s+|la\s+)?(?:juego(?:\s+de)?\s+)?)?([^?¿.!]+))?[?¿.!]*$/i,
+    );
+    if (howMatch) {
+      const hint = (howMatch[1] ?? '').trim() || null;
+      const foundG = hint ? findGame(hint, games)?.game ?? matchName(hint, games) : null;
+      return { type: 'how_to_play', game: foundG, gameHint: hint };
+    }
+  }
 
   // 0) Consultas de reglamento a la IA: «Duda: ...» o «En [el juego] XXXX: ...»
   if (allow('rule_question')) {

@@ -181,6 +181,21 @@ export function VoiceSettings() {
       case 'draw_starter':
         setTestResult('✅ Sortear al azar quién empieza la partida');
         break;
+      case 'how_to_play':
+        setTestResult(
+          `✅ Explicación sencilla con IA de cómo se juega${parsed.game ? ` a ${parsed.game.name}` : parsed.gameHint ? ` a ${parsed.gameHint}` : ''}`,
+        );
+        break;
+      case 'cards_dealt':
+        setTestResult(
+          `✅ Consultar cartas a repartir y jugadores${parsed.game ? ` en ${parsed.game.name}` : parsed.gameHint ? ` en ${parsed.gameHint}` : ''}`,
+        );
+        break;
+      case 'read_rules':
+        setTestResult(
+          `✅ Leer en voz alta Preparación, Cómo se juega y Puntuación${parsed.game ? ` de ${parsed.game.name}` : parsed.gameHint ? ` de ${parsed.gameHint}` : ''}`,
+        );
+        break;
       case 'rule_question':
         setTestResult(
           `✅ Consulta IA de reglamento${parsed.game ? ` (${parsed.game.name})` : parsed.gameHint ? ` (${parsed.gameHint})` : ''}: «${parsed.question}»`,

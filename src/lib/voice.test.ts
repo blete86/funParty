@@ -118,6 +118,18 @@ describe('parseCommand (comandos originales + nuevos)', () => {
     expect(parseCommand('¿A quién le toca?', games).type).toBe('round_info');
     expect(parseCommand('Revancha', games).type).toBe('rematch');
     expect(parseCommand('Abre el temporizador', games).type).toBe('open_timer');
+    expect(parseCommand('¿Cómo se juega a Skyjo?', games)).toMatchObject({
+      type: 'how_to_play',
+      game: expect.objectContaining({ id: 'skyjo' }),
+    });
+    expect(parseCommand('¿Cuántas cartas se reparten en el juego UNO?', games)).toMatchObject({
+      type: 'cards_dealt',
+      game: expect.objectContaining({ id: 'uno' }),
+    });
+    expect(parseCommand('Léeme las reglas de UNO', games)).toMatchObject({
+      type: 'read_rules',
+      game: expect.objectContaining({ id: 'uno' }),
+    });
     expect(parseCommand('Duda: ¿qué pasa si robo y no quiero la carta?', games)).toMatchObject({
       type: 'rule_question',
       question: '¿qué pasa si robo y no quiero la carta?',
