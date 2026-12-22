@@ -34,7 +34,7 @@ import { useAiAvailability, useAiRunning, useDeviceAiGeneration, type AiUpdateSc
 import { api } from '../lib/api';
 import { useDisplayPrefs } from '../lib/displayPrefs';
 import type { Game } from '../lib/types';
-import { alpha, cn, ensureVibrantGameColor, gameRule } from '../lib/utils';
+import { alpha, cn, ensureVibrantGameColor, gameRule, imageFileToDataUrl } from '../lib/utils';
 
 export function GameRules({
   game,
@@ -194,6 +194,7 @@ export default function GameDetail() {
   const [similarOpen, setSimilarOpen] = useState(false);
   const [pdfOpen, setPdfOpen] = useState(false);
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
+  const [droppingImages, setDroppingImages] = useState(false);
 
   const invalidate = useInvalidate();
   const ai = useAiAvailability();
@@ -217,6 +218,39 @@ export default function GameDetail() {
     await invalidate(keys.games, keys.game(game.id));
     toast.success(game.hidden ? `${game.name} vuelve a tus juegos` : `${game.name} oculto`);
     if (!game.hidden) navigate('/juegos');
+  }
+
+  async function handleDirectSectionDrop(e: React.DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setDroppingImages(false);
+    if (!game) return;
+
+    const files = Array.from(e.dataTransfer.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (files.length > 0) {
+      const next = [...game.images];
+      for (const f of files) {
+        const dataUrl = await imageFileToDataUrl(f);
+        if (!next.includes(dataUrl)) next.push(dataUrl);
+      }
+      await api.games.update(game.id, { images: next, image_url: game.image_url ?? next[0] ?? null });
+      await invalidate(keys.games, keys.game(game.id));
+      toast.success(files.length === 1 ? 'Imagen añadida a la ficha' : `${files.length} imágenes añadidas a la ficha`);
+      return;
+    }
+
+    const htmlData = e.dataTransfer.getData('text/html') || '';
+    const htmlImg = htmlData.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1];
+    const uri = (htmlImg || e.dataTransfer.getData('text/uri-list')?.split(/\r?\n/)[0] || e.dataTransfer.getData('text/plain') || '').trim();
+    if (/^https?:\/\//i.test(uri) || uri.startsWith('data:image/')) {
+      const clean = uri.replace(/&amp;/g, '&');
+      if (!game.images.includes(clean)) {
+        const next = [...game.images, clean];
+        await api.games.update(game.id, { images: next, image_url: game.image_url ?? clean });
+        await invalidate(keys.games, keys.game(game.id));
+        toast.success('Imagen añadida a la ficha');
+      }
+    }
   }
 
   function triggerAiScope(scope: AiUpdateScope) {
@@ -371,7 +405,18 @@ export default function GameDetail() {
           </button>
         </div>
 
-        <section>
+        <section
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!droppingImages) setDroppingImages(true);
+          }}
+          onDragLeave={() => setDroppingImages(false)}
+          onDrop={(e) => void handleDirectSectionDrop(e)}
+          className={cn(
+            'rounded-2xl transition-colors',
+            droppingImages && 'ring-2 ring-violet-400 bg-violet-500/10 p-2 -mx-2',
+          )}
+        >
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-zinc-50">Imágenes</h2>
             <div className="flex items-center gap-1.5">
@@ -419,7 +464,7 @@ export default function GameDetail() {
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-line-strong p-5 text-center">
-              <p className="text-xs text-zinc-400">Esta ficha aún no tiene portada ni imágenes de componentes.</p>
+              <p className="text-xs text-zinc-400">Esta ficha aún no tiene portada ni imágenes. Arrastra una foto aquí, súbela o búscala automáticamente.</p>
               <div className="flex flex-wrap justify-center gap-2">
                 <button
                   type="button"

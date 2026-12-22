@@ -1,30 +1,30 @@
-import { ArrowLeft, ArrowRight, Globe, ImagePlus, Loader2, Search, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Globe, ImagePlus, Link2, Loader2, Search, Star, Trash2, Upload } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { keys, useInvalidate } from '../hooks/queries';
 import { api } from '../lib/api';
 import {
   extractBggId,
-  isWorkerOutdatedForBgg,
   extractImagesFromAnyWebUrl,
   fetchBggGallery,
   isDirectImageUrl,
+  isWorkerOutdatedForBgg,
   searchOpenWebGameImages,
 } from '../lib/bgg';
+import { logDiag } from '../lib/diagnostics';
 import type { Game } from '../lib/types';
 import { cn, imageFileToDataUrl } from '../lib/utils';
-import { Link } from 'react-router-dom';
-import { logDiag } from '../lib/diagnostics';
 import { ResilientGameImg } from './ResilientGameImg';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 
 /**
  * Gestor universal de imágenes de un juego:
- * 1) Subir fotos desde el móvil/PC.
- * 2) Buscador e importador universal: acepta CUALQUIER URL (imagen directa .jpg/.png, enlace de BoardGameGeek,
- *    Zacatrus, Amazon, Devir, web del fabricante...) o un texto/nombre para buscar fotos automáticamente en BGG + Web.
- * 3) Reordenar con ◀ ▶, marcar portada principal con ★ y borrar con 🗑️.
+ * 1) Pinchar y arrastrar (Drag & Drop) una o varias imágenes (archivos locales o imágenes arrastradas desde otra pestaña web) + soporte de pegar desde portapapeles.
+ * 2) Subir fotos desde el dispositivo (móvil/tablet/PC).
+ * 3) Pegar URL directa de imagen (https://...) o buscar automáticamente en BoardGameGeek / tiendas / web.
+ * 4) Reordenar con ◀ ▶, marcar portada principal con ★ y borrar con 🗑️.
  */
 export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolean; onClose: () => void }) {
   const defaultQuery = game.bgg_id
@@ -33,17 +33,21 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
       ? game.rules_url
       : game.name;
 
+  const [directUrl, setDirectUrl] = useState('');
   const [queryOrUrl, setQueryOrUrl] = useState(defaultQuery);
   const [resolvedBggId, setResolvedBggId] = useState<number | null>(game.bgg_id ?? null);
   const [candidates, setCandidates] = useState<string[]>([]);
   const [galleryPage, setGalleryPage] = useState(1);
   const [brokenSet, setBrokenSet] = useState<Set<string>>(new Set());
+  const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const dragDepthRef = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const invalidate = useInvalidate();
 
   useEffect(() => {
     if (open) {
+      setDirectUrl('');
       setQueryOrUrl(
         game.bgg_id
           ? `https://boardgamegeek.com/boardgame/${game.bgg_id}`
@@ -55,6 +59,8 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
       setCandidates([]);
       setGalleryPage(1);
       setBrokenSet(new Set());
+      setDragging(false);
+      dragDepthRef.current = 0;
     }
   }, [open, game.id, game.bgg_id, game.rules_url, game.name]);
 
@@ -64,9 +70,11 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
   }
 
   const add = async (src: string) => {
-    if (game.images.includes(src)) return toast.message('Esa imagen ya está en la ficha');
-    const nextImages = [...game.images, src];
-    await save(nextImages, game.image_url ?? src);
+    const clean = src.trim();
+    if (!clean) return;
+    if (game.images.includes(clean)) return toast.message('Esa imagen ya está en la ficha');
+    const nextImages = [...game.images, clean];
+    await save(nextImages, game.image_url ?? clean);
     toast.success('Imagen añadida a la ficha');
   };
 
@@ -78,17 +86,24 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
     await save(next, game.image_url);
   }
 
-  async function onFiles(files: FileList | null) {
-    if (!files?.length) return;
+  async function onFiles(files: FileList | File[] | null) {
+    const list = files ? Array.from(files).filter((f) => f.type.startsWith('image/')) : [];
+    if (!list.length) return;
     setBusy(true);
     try {
       const next = [...game.images];
-      for (const f of Array.from(files)) {
+      let addedCount = 0;
+      for (const f of list) {
         const dataUrl = await imageFileToDataUrl(f);
-        if (!next.includes(dataUrl)) next.push(dataUrl);
+        if (!next.includes(dataUrl)) {
+          next.push(dataUrl);
+          addedCount++;
+        }
       }
-      await save(next, game.image_url ?? next[0] ?? null);
-      toast.success('Foto guardada en la ficha');
+      if (addedCount > 0) {
+        await save(next, game.image_url ?? next[0] ?? null);
+        toast.success(addedCount === 1 ? 'Foto guardada en la ficha' : `${addedCount} fotos guardadas en la ficha`);
+      }
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -97,12 +112,69 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
     }
   }
 
+  async function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepthRef.current = 0;
+    setDragging(false);
+
+    // 1) Archivos de imagen arrastrados desde el ordenador / explorador
+    const droppedFiles = Array.from(e.dataTransfer.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (droppedFiles.length > 0) {
+      await onFiles(droppedFiles);
+      return;
+    }
+
+    // 2) Imagen arrastrada directamente desde otra pestaña del navegador (HTML <img src="..."> o URL)
+    const htmlData = e.dataTransfer.getData('text/html') || '';
+    const htmlImgMatch = htmlData.match(/<img[^>]+src=["']([^"']+)["']/i);
+    const uriData =
+      htmlImgMatch?.[1] ||
+      e.dataTransfer.getData('text/uri-list')?.split(/\r?\n/)[0]?.trim() ||
+      e.dataTransfer.getData('text/plain')?.trim() ||
+      '';
+
+    if (/^https?:\/\//i.test(uriData) || uriData.startsWith('data:image/')) {
+      const decodedUrl = uriData.replace(/&amp;/g, '&');
+      if (decodedUrl.startsWith('data:image/') || isDirectImageUrl(decodedUrl)) {
+        await add(decodedUrl);
+      } else {
+        setQueryOrUrl(decodedUrl);
+        await handleUniversalSearch(1, decodedUrl);
+      }
+      return;
+    }
+
+    toast.error('Arrastra uno o varios archivos de imagen (.jpg, .png, .webp) o una foto desde el navegador.');
+  }
+
+  async function handleAddDirectUrl(e: React.FormEvent) {
+    e.preventDefault();
+    const u = directUrl.trim();
+    if (!u) return;
+    if (!/^https?:\/\//i.test(u) && !u.startsWith('data:image/')) {
+      return toast.error('El enlace debe empezar por https://');
+    }
+    // Si pegó una URL de ficha de BGG o tienda que no es imagen directa, extraemos sus imágenes automáticamente
+    if (!u.startsWith('data:image/') && !isDirectImageUrl(u) && /boardgamegeek\.com|zacatrus\.es|amazon\./i.test(u)) {
+      setDirectUrl('');
+      setQueryOrUrl(u);
+      await handleUniversalSearch(1, u);
+      return;
+    }
+    await add(u);
+    setDirectUrl('');
+  }
+
   async function handleUniversalSearch(nextPage = 1, explicitRaw?: string) {
     const raw = (explicitRaw ?? queryOrUrl).trim() || game.name;
-    logDiag('info', 'images', 'dialog-search', `Búsqueda manual en diálogo de imágenes de «${game.name}»: ${raw}`, { gameId: game.id, query: raw, nextPage });
+    logDiag('info', 'images', 'dialog-search', `Búsqueda manual en diálogo de imágenes de «${game.name}»: ${raw}`, {
+      gameId: game.id,
+      query: raw,
+      nextPage,
+    });
     setBusy(true);
     try {
-      // Caso 1: Paginación adicional de BGG
       if (nextPage > 1 && resolvedBggId) {
         const more = await fetchBggGallery(resolvedBggId, nextPage);
         setGalleryPage(nextPage);
@@ -115,25 +187,24 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
         return;
       }
 
-      // Caso 2: Es una URL directa a un archivo de imagen (.jpg, .png, .webp...)
       if (isDirectImageUrl(raw)) {
         await add(raw);
         setQueryOrUrl('');
         return;
       }
 
-      // Caso 3: Es una URL de página web (BoardGameGeek, Zacatrus, Amazon, Devir, editorial, blog...)
       if (/^https?:\/\//i.test(raw)) {
         const maybeBgg = /boardgamegeek\.com|geekdo\.com/i.test(raw) ? extractBggId(raw) : null;
         if (maybeBgg) setResolvedBggId(maybeBgg);
         else setResolvedBggId(null);
 
         let extracted = await extractImagesFromAnyWebUrl(raw);
-        // Si la URL estaba bloqueada por anti-bot y no devolvió nada, buscamos automáticamente por el nombre del juego como respaldo!
         if (!extracted.length) {
           extracted = await searchOpenWebGameImages(game.name);
           if (extracted.length) {
-            toast.message(`La URL bloqueó el acceso directo, pero encontramos ${extracted.length} imágenes buscando «${game.name}».`);
+            toast.message(
+              `La URL bloqueó el acceso directo, pero encontramos ${extracted.length} imágenes buscando «${game.name}».`,
+            );
           }
         }
 
@@ -154,7 +225,6 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
         return;
       }
 
-      // Caso 4: Es un nombre o texto libre -> Búsqueda combinada BGG + Wikipedia + Wikimedia Commons
       setResolvedBggId(null);
       const webImgs = await searchOpenWebGameImages(raw);
       if (!webImgs.length) {
@@ -186,7 +256,31 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
       description="★ = portada principal · Usa ◀ ▶ para ordenar las fotos de la ficha."
       className="max-w-md"
     >
-      <div className="space-y-3.5 pt-2">
+      <div
+        className="space-y-3.5 pt-2"
+        onDragEnter={(e) => {
+          e.preventDefault();
+          dragDepthRef.current += 1;
+          setDragging(true);
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!dragging) setDragging(true);
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setDragging(false);
+        }}
+        onDrop={(e) => void handleDrop(e)}
+        onPaste={(e) => {
+          const items = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'));
+          if (items.length > 0) {
+            e.preventDefault();
+            void onFiles(items);
+          }
+        }}
+      >
         {game.images.length > 0 && (
           <div className="grid grid-cols-3 gap-2">
             {game.images.map((src, idx) => {
@@ -267,6 +361,7 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
           </div>
         )}
 
+        {/* 1. Zona de Pinchar y Arrastrar (Drag & Drop) + Subir desde dispositivo */}
         <input
           ref={fileRef}
           type="file"
@@ -275,15 +370,65 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
           className="hidden"
           onChange={(e) => void onFiles(e.target.files)}
         />
-        <Button className="h-11 w-full" onClick={() => fileRef.current?.click()} disabled={busy}>
-          {busy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />} Subir foto desde el dispositivo
-        </Button>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => !busy && fileRef.current?.click()}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), fileRef.current?.click())}
+          className={cn(
+            'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-4 text-center transition-all select-none',
+            dragging
+              ? 'scale-[1.01] border-violet-400 bg-violet-500/20 shadow-lg'
+              : 'border-line-strong bg-surface-2/35 hover:border-violet-400/70 hover:bg-surface-2/60',
+          )}
+        >
+          <div className="flex size-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-400">
+            {busy ? <Loader2 className="size-5 animate-spin" /> : <Upload className="size-5" />}
+          </div>
+          <div>
+            <p className="text-xs font-extrabold text-zinc-100">
+              {dragging
+                ? '¡Suelta la imagen aquí para añadirla!'
+                : 'Pincha y arrastra una o varias imágenes aquí'}
+            </p>
+            <p className="mt-0.5 text-[11px] text-zinc-400">
+              También puedes tocar para subir desde tu dispositivo o pegar (Ctrl+V)
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            className="mt-0.5 pointer-events-none"
+            disabled={busy}
+          >
+            <ImagePlus className="size-3.5" /> Subir desde dispositivo
+          </Button>
+        </div>
 
-        {/* Buscador e importador unificado (URL de cualquier web, BGG, enlace .jpg/.png o nombre del juego) */}
+        {/* 2. Pegar enlace directo de imagen (URL) */}
+        <form onSubmit={(e) => void handleAddDirectUrl(e)} className="flex gap-2">
+          <input
+            className="field h-10 flex-1 text-xs"
+            placeholder="Pegar URL directa de imagen (https://...jpg / .png / .webp)"
+            value={directUrl}
+            onChange={(e) => setDirectUrl(e.target.value)}
+          />
+          <Button
+            type="submit"
+            variant="outline"
+            className="h-10 shrink-0 px-3 text-xs"
+            disabled={busy || !directUrl.trim()}
+            title="Añadir imagen desde enlace URL"
+          >
+            <Link2 className="size-3.5" /> Añadir URL
+          </Button>
+        </form>
+
+        {/* 3. Buscador e importador automático (BGG, tiendas o nombre del juego) */}
         <div className="space-y-2.5 rounded-2xl border border-line bg-surface-2/40 p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-bold text-zinc-200">
-              Buscar imágenes por URL (BGG, tienda, enlace .jpg) o por nombre
+              Buscar galería en BoardGameGeek, web de tienda o por nombre
             </p>
             <button
               type="button"
@@ -307,7 +452,7 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
           >
             <input
               className="field h-10 flex-1 text-xs"
-              placeholder="Pega cualquier URL (BGG, Amazon, Zacatrus, .jpg...) o escribe el nombre"
+              placeholder="Pega enlace de ficha (BGG, Zacatrus, Amazon...) o escribe el nombre"
               value={queryOrUrl}
               onChange={(e) => setQueryOrUrl(e.target.value)}
             />
