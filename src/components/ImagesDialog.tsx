@@ -5,6 +5,7 @@ import { keys, useInvalidate } from '../hooks/queries';
 import { api } from '../lib/api';
 import {
   extractBggId,
+  isWorkerOutdatedForBgg,
   extractImagesFromAnyWebUrl,
   fetchBggGallery,
   isDirectImageUrl,
@@ -315,6 +316,15 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
             </Button>
           </form>
 
+          {isWorkerOutdatedForBgg() && (
+            <p className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-300">
+              Tu Worker de Cloudflare aún tiene el código v1.1 y rechaza BGG. Pulsa{' '}
+              <Link to="/ajustes?tab=nube" onClick={onClose} className="font-bold underline">
+                Ajustes › Nube › Copiar código
+              </Link>{' '}
+              y pégalo en Cloudflare.
+            </p>
+          )}
           <p className="text-[11px] text-zinc-500">
             Si alguna fuente falla en tu red, revisa o exporta el diagnóstico en{' '}
             <Link to="/ajustes?tab=logs" onClick={onClose} className="font-semibold text-violet-400 underline">

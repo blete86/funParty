@@ -1,10 +1,10 @@
 /**
- * Fun Party — Cloudflare Worker Dedicado v1.4:
+ * Fun Party — Cloudflare Worker Dedicado v1.5:
  *   1. Bóveda Cifrada Zero-Knowledge PC ↔ Móvil en Cloudflare KV (PBKDF2 + AES-256-GCM):
  *      - Binding KV requerido en Settings → Bindings: FUNPARTY_KV
  *      - Variable Secreta requerida en Settings → Variables and Secrets: SYNC_SECRET
- *   2. Puente CORS universal de lectura (GET) para extracción de imágenes desde cualquier URL de juego
- *      (BoardGameGeek, Amazon, Zacatrus, Devir, Asmodee, editoriales...) y POST seguro para IA (NVIDIA NIM, Groq).
+ *   2. Puente CORS universal de lectura (GET) para BoardGameGeek (`api.geekdo.com`, `boardgamegeek.com`),
+ *      tiendas de juegos (Zacatrus, Devir, Asmodee, Meeplay...) y POST seguro para IA (NVIDIA NIM, Groq).
  */
 
 const VAULT_PRIMARY_KEY = "fun_party_vault_v1";
@@ -16,7 +16,7 @@ const ALLOWED_POST_AI_HOSTS = new Set([
 ]);
 
 const BROWSER_UA =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
 function buildCorsHeaders(request, env) {
   const configuredOrigin = env && env.ALLOWED_ORIGIN ? String(env.ALLOWED_ORIGIN).trim() : "*";
@@ -137,7 +137,8 @@ export default {
       return jsonResponse(
         {
           ok: true,
-          service: "fun-party-worker-vault-v1.4",
+          service: "fun-party-worker-vault-v1.5",
+          bggProxyReady: true,
           kvBound: Boolean(kv),
           secretConfigured: Boolean(env && env.SYNC_SECRET && String(env.SYNC_SECRET).trim().length >= 6),
           timestamp: new Date().toISOString(),
@@ -164,7 +165,6 @@ export default {
     }
     const hostname = targetUrlObj.hostname.toLowerCase();
 
-    // Para POST exigimos host de IA autorizado; para GET permitimos cualquier web pública de juegos/imágenes (bloqueando IPs privadas)
     if (request.method === "POST" && !ALLOWED_POST_AI_HOSTS.has(hostname)) {
       return jsonResponse({ ok: false, error: "Host POST no autorizado." }, 403, corsHeaders);
     }
@@ -185,6 +185,9 @@ export default {
     if (!isAi) {
       const refOrigin = hostname.includes("geekdo.com") ? "https://boardgamegeek.com" : targetUrlObj.origin;
       upstreamHeaders.set("Referer", refOrigin + "/");
+      if (hostname.includes("geekdo.com") || hostname.includes("boardgamegeek.com")) {
+        upstreamHeaders.set("Origin", "https://boardgamegeek.com");
+      }
     }
 
     const contentType = request.headers.get("Content-Type");

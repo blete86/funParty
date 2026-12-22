@@ -7,7 +7,7 @@ import { keys, useGames, useInvalidate, useMatches } from '../hooks/queries';
 import { useAiAvailability, useDeviceAiGeneration } from '../hooks/useAi';
 import { AI_PROVIDERS } from '../lib/ai';
 import { api } from '../lib/api';
-import { fetchBggDetails, searchBggGames, searchOpenWebGameImages, type BggGameDetails, type BggSearchHit } from '../lib/bgg';
+import { fetchBggDetails, isWorkerOutdatedForBgg, searchBggGames, searchOpenWebGameImages, type BggGameDetails, type BggSearchHit } from '../lib/bgg';
 import { ResilientGameImg } from './ResilientGameImg';
 import { useDisplayPrefs } from '../lib/displayPrefs';
 import type { Game } from '../lib/types';
@@ -232,18 +232,39 @@ function AddGameDialog({ open, onClose }: { open: boolean; onClose: () => void }
               {preview.images.length > 1 && (
                 <div className="mt-3">
                   <p className="mb-1.5 text-[11px] font-semibold text-zinc-400">
-                    {preview.images.length} imágenes listas para importar:
+                    Toca cualquier miniatura para elegirla como portada ({preview.images.length} imágenes):
                   </p>
                   <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
-                    {preview.images.slice(0, 8).map((img) => (
-                      <ResilientGameImg
-                        key={img}
-                        src={img}
-                        className="size-14 shrink-0 rounded-lg border border-line object-cover"
-                      />
-                    ))}
+                    {preview.images.slice(0, 12).map((img) => {
+                      const activeCover = preview.imageUrl === img;
+                      return (
+                        <button
+                          key={img}
+                          type="button"
+                          onClick={() => setPreview({ ...preview, imageUrl: img })}
+                          className={cn(
+                            'shrink-0 overflow-hidden rounded-lg border-2 transition-transform active:scale-95',
+                            activeCover ? 'border-violet-500 ring-1 ring-violet-400' : 'border-line opacity-80 hover:opacity-100',
+                          )}
+                          title="Usar esta imagen como portada"
+                        >
+                          <ResilientGameImg src={img} className="size-14 object-cover" />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
+              )}
+
+              {isWorkerOutdatedForBgg() && (
+                <p className="mt-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-300">
+                  Aviso: tu Worker en Cloudflare tiene el código antiguo v1.1 (bloquea llamadas directas a BGG).
+                  Actualízalo en{' '}
+                  <Link to="/ajustes?tab=nube" onClick={onClose} className="font-bold underline">
+                    Ajustes › Nube › Copiar código
+                  </Link>{' '}
+                  para cargar toda la galería oficial de BGG al instante.
+                </p>
               )}
             </div>
 

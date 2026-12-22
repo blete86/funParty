@@ -1,11 +1,18 @@
 /**
- * Motor Multi-Fuente de Búsqueda de Juegos e Imágenes con Telemetría Completa (`diagnostics.ts`):
- *  1) Wikidata API + SPARQL (`origin=*`, 100 % CORS nativo sin proxies): resuelve nombres en español e inglés,
- *     obtiene el ID oficial de BoardGameGeek (propiedad P2339), imagen P18, editorial y año sin pasar por anti-bots.
- *  2) BoardGameGeek (`api.geekdo.com/api/geekitems`, `api.geekdo.com/api/images` y `geeksearch.php` HTML):
- *     con detección automática de bloqueos Cloudflare Challenge para descartar proxies bloqueados.
- *  3) Tiendas de juegos de mesa en España (Zacatrus / Dungeon Marvels) + Microlink API + Wikipedia ES/EN + Wikimedia Commons:
- *     garantiza portadas reales de cajas de juegos en español incluso cuando BGG bloquea IPs de proxies o Workers.
+ * Motor de Búsqueda Exacta de Juegos de Mesa e Imágenes v4.3 (calibrado con logs reales):
+ *
+ * Correcciones clave diagnosticadas del log:
+ *  1) Eliminadas Wikipedia y Wikimedia Commons libres del buscador de juegos: para nombres cortos como «Jungo»
+ *     devolvían fotos de futbolistas (Jungo Fujimoto), estadios o escudos sin relación con juegos de mesa.
+ *  2) Nuevo motor `searchViaJinaWebSerp`: usa `s.jina.ai` (que SÍ funcionó limpio en los logs en <1.2 s sin bloqueos CORS)
+ *     con búsqueda dirigida a `boardgamegeek.com/boardgame`, `zacatrus.es`, `misutmeeple.com` y `meeplay.io` para
+ *     descubrir el ID exacto de BoardGameGeek (ej. `424816` para Jungo 2025) incluso cuando el Worker aún tenga código v1.1!
+ *  3) Filtrado estricto de coincidencia de título en tiendas españolas (Zacatrus / Dungeon Marvels):
+ *     ya no mezcla productos de búsqueda difusa (como `jungle_speed.jpg` al buscar `Jungo`); parsea cada tarjeta de
+ *     producto `<a class="product-item-link">` + su imagen asociada y exige que el título del producto contenga la palabra
+ *     exacta buscada, además de comprobar la URL directa `https://zacatrus.es/<slug>.html` (ej. `zacatrus.es/jungo.html`).
+ *  4) Detección automática de Worker desactualizado (`Host no autorizado en el proxy de Fun Party`):
+ *     marca aviso claro para que el usuario actualice `worker.js` en Cloudflare a v1.5 y no pierde tiempo reintentándolo en la misma sesión.
  */
 import { logDiag } from './diagnostics';
 import { getCleanWorkerBaseUrl } from './workerUrl';
@@ -37,9 +44,20 @@ export interface BggGameDetails {
   images: string[];
 }
 
+let workerKnownOutdatedV11 = false;
+
+export function isWorkerOutdatedForBgg(): boolean {
+  return workerKnownOutdatedV11;
+}
+
+export function resetWorkerOutdatedFlag() {
+  workerKnownOutdatedV11 = false;
+}
+
 export function extractBggId(input: string): number | null {
   const m =
     input.match(/boardgame(?:expansion|accessory)?\/(\d+)/i) ??
+    input.match(/juegos-de-mesa\/[a-z0-9\-]+-(\d{3,8})\b/i) ??
     input.match(/thing\/(\d+)/i) ??
     input.match(/geekitem\/(\d+)/i) ??
     input.match(/objectid=(\d+)/i) ??
@@ -51,19 +69,51 @@ export function isDirectImageUrl(u: string): boolean {
   return /^https?:\/\/.+\.(?:jpg|jpeg|png|webp|gif|avif|svg)(?:[?#].*)?$/i.test(u.trim());
 }
 
-/** Detecta si una respuesta HTML/texto es una página de bloqueo anti-bot de Cloudflare o error de proxy. */
+function normTokens(s: string): string[] {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/**
+ * Comprueba que el título o URL de un producto de tienda corresponde de verdad al juego buscado
+ * (ej. «Jungo» coincide con «Jungo» o «jungo.jpg», pero RECHAZA «Jungle Speed» o «jungle_speed.jpg»).
+ */
+function matchesWholeQueryTokens(candidateTitleOrSlug: string, query: string): boolean {
+  const qTokens = normTokens(query).filter((t) => t.length >= 2);
+  if (!qTokens.length) return true;
+  const candTokens = new Set(normTokens(candidateTitleOrSlug));
+  return qTokens.every((qt) => candTokens.has(qt));
+}
+
 function isBlockedOrChallengeBody(text: string): string | null {
   const head = text.slice(0, 2500);
-  if (/Just a moment\.\.\.|Enable JavaScript and cookies to continue|cf-browser-verification|challenge-platform/i.test(head)) {
+  if (
+    /Just a moment\.\.\.|Enable JavaScript and cookies to continue|cf-browser-verification|challenge-platform/i.test(
+      head,
+    )
+  ) {
     return 'Cloudflare Anti-Bot Challenge (403/JS Challenge)';
   }
   if (/<title>\s*(?:Access Denied|Attention Required!|403 Forbidden|Error 10\d\d)/i.test(head)) {
     return 'WAF Access Denied';
   }
   if (text.includes('"Host no autorizado') || text.includes('"error":"Host')) {
-    return 'Worker antiguo (v1.1-v1.3) restringió el host: actualiza el código del Worker a v1.4 en Cloudflare';
+    workerKnownOutdatedV11 = true;
+    return 'Tu Cloudflare Worker sigue con el código antiguo v1.1 (bloquea BGG y tiendas). Actualízalo en Ajustes › Nube › Copiar código';
   }
-  if (/rate limit exceeded|too many requests/i.test(head) && text.length < 400) {
+  if (/AssertionFailureError|Remote server did not return a body/i.test(head)) {
+    return 'Jina Reader no admite endpoints JSON crudos';
+  }
+  if (/domain_not_registered|api_key_required/i.test(head)) {
+    return 'Proxy público requiere registro';
+  }
+  if (/rate limit exceeded|too many requests/i.test(head) && text.length < 450) {
     return 'Proxy Rate Limit';
   }
   return null;
@@ -77,29 +127,47 @@ interface ProxyTarget {
 }
 
 /**
- * Obtiene contenido remoto a través de cascada inteligente de proxies con registro detallado en `Ajustes › Logs`.
- * Descarta automáticamente respuestas con desafío Cloudflare para que otro espejo (como Jina Reader o Codetabs) tome el relevo.
+ * Cascada depurada con los logs reales:
+ * - Eliminados `corsfix` (403 domain_not_registered) y `cors.lol` (401 api_key_required) que solo metían ruido.
+ * - `jina-reader` solo se usa para páginas web HTML (nunca para `api.geekdo.com` donde devuelve 422).
+ * - Si el Worker del usuario está en v1.5, resuelve en ~40 ms; si aún está en v1.1, lo salta tras el primer aviso.
  */
-async function fetchViaCorsCascade(targetUrl: string, timeoutMs = 8500, purpose = 'fetch'): Promise<string | null> {
+async function fetchViaCorsCascade(
+  targetUrl: string,
+  timeoutMs = 7500,
+  purpose = 'fetch',
+  opts: { isJsonApi?: boolean } = {},
+): Promise<string | null> {
   const worker = getCleanWorkerBaseUrl();
   const enc = encodeURIComponent(targetUrl);
+  const isGeekdoApi = /api\.geekdo\.com/i.test(targetUrl) || Boolean(opts.isJsonApi);
 
   const targets: ProxyTarget[] = [];
-  if (worker) {
+
+  // 0) Intento directo desde navegador para APIs JSON que en muchos navegadores devuelven CORS abierto (como api.geekdo.com)
+  if (isGeekdoApi) {
+    targets.push({ id: 'direct-browser', url: targetUrl, mode: 'raw' });
+  }
+
+  // 1) Cloudflare Worker propio del usuario (si está actualizado a v1.4/v1.5)
+  if (worker && !workerKnownOutdatedV11) {
     targets.push({ id: 'cloudflare-worker', url: `${worker}?url=${enc}`, mode: 'raw' });
   }
-  targets.push(
-    { id: 'codetabs', url: `https://api.codetabs.com/v1/proxy?quest=${enc}`, mode: 'raw' },
-    { id: 'allorigins-json', url: `https://api.allorigins.win/get?url=${enc}`, mode: 'allorigins-json' },
-    { id: 'corsfix', url: `https://proxy.corsfix.com/?${targetUrl}`, mode: 'raw' },
-    { id: 'cors-lol', url: `https://api.cors.lol/?url=${enc}`, mode: 'raw' },
-    { id: 'allorigins-raw', url: `https://api.allorigins.win/raw?url=${enc}`, mode: 'raw' },
-    {
+
+  // 2) Espejos limpios según sea HTML o JSON API
+  if (!isGeekdoApi) {
+    targets.push({
       id: 'jina-reader',
       url: `https://r.jina.ai/${targetUrl}`,
       mode: 'raw',
       headers: { 'X-Return-Format': 'html', Accept: 'text/html,application/xhtml+xml,*/*' },
-    },
+    });
+  }
+
+  targets.push(
+    { id: 'allorigins-raw', url: `https://api.allorigins.win/raw?url=${enc}`, mode: 'raw' },
+    { id: 'allorigins-json', url: `https://api.allorigins.win/get?url=${enc}`, mode: 'allorigins-json' },
+    { id: 'codetabs', url: `https://api.codetabs.com/v1/proxy?quest=${enc}`, mode: 'raw' },
   );
 
   const failures: string[] = [];
@@ -109,11 +177,12 @@ async function fetchViaCorsCascade(targetUrl: string, timeoutMs = 8500, purpose 
     try {
       const res = await fetch(t.url, {
         signal: AbortSignal.timeout(timeoutMs),
-        headers: { Accept: 'application/json, text/html, */*', ...(t.headers ?? {}) },
+        headers: { Accept: isGeekdoApi ? 'application/json, */*' : 'text/html, application/json, */*', ...(t.headers ?? {}) },
       });
       const elapsed = Math.round(performance.now() - t0);
       if (!res.ok) {
         const snippet = (await res.text().catch(() => '')).slice(0, 140);
+        if (snippet.includes('Host no autorizado')) workerKnownOutdatedV11 = true;
         const reason = `${t.id}: HTTP ${res.status} (${elapsed}ms) ${snippet}`;
         failures.push(reason);
         throw new Error(reason);
@@ -145,12 +214,19 @@ async function fetchViaCorsCascade(targetUrl: string, timeoutMs = 8500, purpose 
         throw new Error(reason);
       }
 
-      logDiag('info', 'proxy', `${purpose}:ok`, `Respuesta válida vía ${t.id}`, {
-        targetUrl,
-        proxy: t.id,
-        bytes: body.length,
-        preview: body.slice(0, 160).replace(/\s+/g, ' '),
-      }, elapsed);
+      logDiag(
+        'info',
+        'proxy',
+        `${purpose}:ok`,
+        `Respuesta válida vía ${t.id}`,
+        {
+          targetUrl,
+          proxy: t.id,
+          bytes: body.length,
+          preview: body.slice(0, 150).replace(/\s+/g, ' '),
+        },
+        elapsed,
+      );
       return body;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -161,36 +237,27 @@ async function fetchViaCorsCascade(targetUrl: string, timeoutMs = 8500, purpose 
     }
   };
 
-  // 1) Probar Worker primero si está configurado (suele tardar <400ms)
-  if (worker) {
-    try {
-      return await tryOne(targets[0]);
-    } catch {
-      // Si el Worker fue bloqueado por Cloudflare WAF de BGG o es versión antigua, pasamos a los espejos
-    }
-  }
-
-  // 2) Carrera por lotes de 3 espejos en paralelo
-  const rest = worker ? targets.slice(1) : targets;
-  for (let i = 0; i < rest.length; i += 3) {
-    const batch = rest.slice(i, i + 3);
+  // Probamos los primeros candidatos rápidos (direct / worker / jina) en lotes de 2 para velocidad sin saturar
+  for (let i = 0; i < targets.length; i += 2) {
+    const batch = targets.slice(i, i + 2);
     try {
       return await Promise.any(batch.map((b) => tryOne(b)));
     } catch {
-      // continuar con el siguiente lote
+      // siguiente pareja
     }
   }
 
-  logDiag('warn', 'proxy', `${purpose}:all-failed`, `Todos los puentes fallaron para ${targetUrl}`, {
+  logDiag('warn', 'proxy', `${purpose}:all-failed`, `No se pudo leer ${targetUrl}`, {
     targetUrl,
     workerConfigured: Boolean(worker),
+    workerOutdatedV11: workerKnownOutdatedV11,
     failures,
   });
   return null;
 }
 
 async function fetchJsonCascade<T>(targetUrl: string, purpose = 'json'): Promise<T | null> {
-  const txt = await fetchViaCorsCascade(targetUrl, 8500, purpose);
+  const txt = await fetchViaCorsCascade(targetUrl, 7000, purpose, { isJsonApi: true });
   if (!txt) return null;
   try {
     return JSON.parse(txt) as T;
@@ -204,10 +271,6 @@ async function fetchJsonCascade<T>(targetUrl: string, purpose = 'json'): Promise
         // ignore
       }
     }
-    logDiag('warn', 'proxy', `${purpose}:invalid-json`, 'La respuesta recibida no era JSON válido', {
-      targetUrl,
-      preview: txt.slice(0, 220).replace(/\s+/g, ' '),
-    });
     return null;
   }
 }
@@ -218,20 +281,13 @@ export function isCleanGameImageUrl(u: unknown): string | null {
   if (s.startsWith('//')) s = 'https:' + s;
   if (!/^https?:\/\//i.test(s)) return null;
   if (
-    /avatar|micro|square30|geekdo-static|favicon|logo[-_./]|brand[-_./]|sprite|pixel|1x1|badge|icon[-_./]|\bads?\b|doubleclick|gravatar|emoji|placeholder|blank\.gif|loader|spinner|payment|visa|mastercard|paypal|flag/i.test(
+    /avatar|micro|square30|geekdo-static|favicon|logo[-_./]|brand[-_./]|sprite|pixel|1x1|badge|icon[-_./]|\bads?\b|doubleclick|gravatar|emoji|placeholder|blank\.gif|loader|spinner|payment|visa|mastercard|paypal|flag|\.svg(?:\?|$)/i.test(
       s,
     )
   ) {
     return null;
   }
   return s;
-}
-
-/** Convierte miniaturas pequeñas de BGG (`__micro`, `__thumb`, `200x150`, `__small`) o tiendas en su versión grande cuando es posible. */
-function upgradeImageResolution(url: string): string {
-  // En cf.geekdo-images.com, si tenemos una URL firmada, NO debemos romper la firma criptográfica `/img/XYZ=/`,
-  // así que devolvemos la URL intacta tal como viene firmada por Geekdo.
-  return url;
 }
 
 function extractImageFromGeekdoObj(im: Record<string, unknown>): string | null {
@@ -251,7 +307,7 @@ function extractImageFromGeekdoObj(im: Record<string, unknown>): string | null {
   ];
   for (const c of candidates) {
     const clean = isCleanGameImageUrl(c);
-    if (clean) return upgradeImageResolution(clean);
+    if (clean) return clean;
   }
   return null;
 }
@@ -261,13 +317,196 @@ function formatDuration(minRaw: unknown, maxRaw: unknown): string {
   const maxT = Number(maxRaw) || 0;
   if (minT && maxT && minT !== maxT) return `${minT}–${maxT} min`;
   if (maxT || minT) return `${maxT || minT} min`;
-  return '25 min';
+  return '20 min';
+}
+
+function hashCode(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+  return (Math.abs(h) % 9000000) + 10000000;
 }
 
 /**
- * FUENTE 1 (100 % CORS NATIVO, CERO PROXIES, INMUNE A BLOQUEOS):
- * Busca el juego en Wikidata (en español e inglés) y extrae su ID oficial de BoardGameGeek (P2339),
- * imagen en Wikimedia Commons (P18), editorial (P123), año (P577), jugadores (P1872/P1873) y duración (P2047).
+ * MOTOR ESTRELLA ANTI-BLOQUEO (`s.jina.ai` Web Search, 100 % CORS nativo):
+ * Como vimos en tu log, Jina AI responde limpio en ~1s desde tu navegador.
+ * Buscamos `"<juego>" boardgamegeek boardgame juego de cartas` en `s.jina.ai` para descubrir:
+ *  - El ID y enlace real de BoardGameGeek (ej. `boardgamegeek.com/boardgame/424816/jungo`, incluso juegos nuevos de 2025/2026!)
+ *  - Portadas e imágenes reales en reseñas y tiendas especializadas (`misutmeeple.com`, `zacatrus.es`, `meeplay.io`, `cf.geekdo-images.com`).
+ */
+interface JinaSerpDiscovery {
+  bggHits: BggSearchHit[];
+  extraPageUrls: string[];
+  directImages: string[];
+}
+
+async function discoverGameViaJinaSearch(query: string): Promise<JinaSerpDiscovery> {
+  const q = query.trim();
+  const out: JinaSerpDiscovery = { bggHits: [], extraPageUrls: [], directImages: [] };
+  if (!q || /^https?:\/\//i.test(q)) return out;
+
+  const t0 = performance.now();
+  const searchPrompt = `${q} boardgamegeek boardgame "juego" OR "card game"`;
+  const url = `https://s.jina.ai/${encodeURIComponent(searchPrompt)}`;
+
+  try {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(9000),
+      headers: {
+        Accept: 'application/json',
+        'X-Respond-With': 'no-content',
+      },
+    });
+
+    const rawText = await res.text();
+    const elapsed = Math.round(performance.now() - t0);
+
+    if (!res.ok || !rawText) {
+      logDiag('warn', 'bgg', 'jina-serp:http-error', `s.jina.ai devolvió HTTP ${res.status}`, { query: q }, elapsed);
+      return out;
+    }
+
+    const seenBgg = new Set<number>();
+    const addBgg = (id: number, title?: string, year?: number | null, thumb?: string | null, desc?: string) => {
+      if (!id || seenBgg.has(id)) return;
+      seenBgg.add(id);
+      const cleanTitle = (title || q)
+        .replace(/\s*\|\s*BoardGameGeek.*$/i, '')
+        .replace(/\s*[-–—]\s*BoardGameGeek.*$/i, '')
+        .replace(/^BoardGameGeek\s*[-|:]\s*/i, '')
+        .trim();
+      out.bggHits.push({
+        id,
+        name: cleanTitle || q,
+        year: year ?? null,
+        thumbnail: thumb ?? null,
+        images: thumb ? [thumb] : [],
+        description: desc,
+        source: 'jina-web-bgg',
+      });
+    };
+
+    // Intentar parsear JSON estructurado de s.jina.ai (`{ data: [ { title, url, description, content } ] }`)
+    let entries: Array<{ title?: string; url?: string; description?: string; content?: string }> = [];
+    try {
+      const parsed = JSON.parse(rawText) as { data?: typeof entries };
+      if (Array.isArray(parsed?.data)) entries = parsed.data;
+    } catch {
+      // Si devolvió Markdown plano, extraemos URLs directamente del texto
+    }
+
+    for (const item of entries) {
+      const u = String(item.url ?? '');
+      const title = String(item.title ?? '');
+      const desc = String(item.description ?? item.content ?? '');
+      const combined = `${u} ${title} ${desc}`;
+
+      // 1) Coincidencia directa con URL de BoardGameGeek o Meeplay (que incluye el ID oficial al final: jungo-424816)
+      const bggMatch =
+        u.match(/boardgamegeek\.com\/boardgame(?:expansion)?\/(\d+)(?:\/([a-z0-9\-]+))?/i) ??
+        combined.match(/boardgamegeek\.com\/boardgame(?:expansion)?\/(\d+)(?:\/([a-z0-9\-]+))?/i) ??
+        u.match(/meeplay\.io\/[a-z]{2}\/juegos-de-mesa\/([a-z0-9\-]+)-(\d{4,7})\b/i);
+
+      if (bggMatch) {
+        const isMeeplay = /meeplay\.io/i.test(bggMatch[0]);
+        const id = Number(isMeeplay ? bggMatch[2] : bggMatch[1]);
+        const slug = isMeeplay ? bggMatch[1] : (bggMatch[2] ?? '');
+        const yearM = `${title} ${desc}`.match(/\b(19\d\d|20[0-3]\d)\b/);
+        const niceName =
+          title && !/boardgamegeek|meeplay/i.test(title)
+            ? title
+            : slug
+              ? slug.replace(/\-+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+              : q;
+        if (matchesWholeQueryTokens(`${niceName} ${slug}`, q)) {
+          addBgg(id, niceName, yearM ? Number(yearM[1]) : null, null, desc.slice(0, 280));
+        }
+      }
+
+      // 2) Guardar páginas especializadas relevantes que coincidan con el nombre exacto del juego para extraer sus fotos reales
+      if (
+        /(?:zacatrus\.es|misutmeeple\.com|devir\.|asmodee\.|dungeonmarvels\.com|meeplay\.io|boardgamebliss\.com|philibertnet\.com|myludo\.fr)/i.test(
+          u,
+        ) &&
+        matchesWholeQueryTokens(`${title} ${u}`, q)
+      ) {
+        if (!out.extraPageUrls.includes(u)) out.extraPageUrls.push(u);
+      }
+
+      // 3) Imágenes cf.geekdo-images.com si aparecen en el snippet
+      for (const imgM of combined.matchAll(/https?:\/\/cf\.geekdo-images\.com\/[^"'\s\\<>)]+?\.(?:jpg|jpeg|png|webp)/gi)) {
+        const clean = isCleanGameImageUrl(imgM[0]);
+        if (clean && !out.directImages.includes(clean)) out.directImages.push(clean);
+      }
+    }
+
+    // Respaldo sobre rawText por si vino en texto/markdown
+    if (out.bggHits.length === 0) {
+      for (const m of rawText.matchAll(/boardgamegeek\.com\/boardgame(?:expansion)?\/(\d+)(?:\/([a-z0-9\-]+))?/gi)) {
+        const id = Number(m[1]);
+        const slug = m[2] ?? '';
+        if (id && (!slug || matchesWholeQueryTokens(slug, q))) {
+          const pretty = slug ? slug.replace(/\-+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : q;
+          addBgg(id, pretty);
+        }
+      }
+    }
+
+    logDiag(
+      'info',
+      'bgg',
+      'jina-serp:done',
+      `Jina Web Search descubrió ${out.bggHits.length} IDs de BGG y ${out.extraPageUrls.length} webs de juegos para «${q}»`,
+      {
+        query: q,
+        bggHits: out.bggHits.map((h) => ({ id: h.id, name: h.name })),
+        extraPages: out.extraPageUrls.slice(0, 4),
+      },
+      elapsed,
+    );
+    return out;
+  } catch (err) {
+    logDiag('warn', 'bgg', 'jina-serp:error', (err as Error).message, { query: q });
+    return out;
+  }
+}
+
+/**
+ * Obtiene la portada oficial de una URL de BGG o tienda usando Microlink Meta API (100 % CORS nativo en navegador).
+ * Funciona incluso cuando `boardgamegeek.com` bloquea a proxies HTML con Cloudflare!
+ */
+async function fetchMicrolinkPageMeta(pageUrl: string): Promise<{
+  title: string;
+  description: string;
+  imageUrl: string | null;
+} | null> {
+  try {
+    const res = await fetch(`https://api.microlink.io/?url=${encodeURIComponent(pageUrl)}`, {
+      signal: AbortSignal.timeout(7500),
+    });
+    if (!res.ok) return null;
+    const j = (await res.json()) as {
+      status?: string;
+      data?: { title?: string; description?: string; image?: { url?: string } };
+    };
+    const img = isCleanGameImageUrl(j?.data?.image?.url);
+    logDiag('info', 'images', 'microlink:ok', `Microlink leyó ${pageUrl}`, {
+      pageUrl,
+      title: j?.data?.title ?? null,
+      hasImage: Boolean(img),
+      imageUrl: img,
+    });
+    return {
+      title: String(j?.data?.title ?? '').replace(/\s*\|\s*BoardGameGeek.*$/i, '').trim(),
+      description: String(j?.data?.description ?? '').trim(),
+      imageUrl: img,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Wikidata (100 % CORS nativo, filtro estricto: SOLO devuelve ítems que tengan propiedad P2339 [BGG ID] o sean explícitamente juego de mesa/cartas).
  */
 async function searchWikidataBoardGames(query: string): Promise<BggSearchHit[]> {
   const q = query.trim();
@@ -275,15 +514,14 @@ async function searchWikidataBoardGames(query: string): Promise<BggSearchHit[]> 
   const t0 = performance.now();
 
   try {
-    // Buscamos candidatos en español y en inglés en paralelo usando la API oficial con origin=*
     const [esRes, enRes] = await Promise.allSettled([
       fetch(
-        `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(q)}&language=es&uselang=es&type=item&limit=7&format=json&origin=*`,
-        { signal: AbortSignal.timeout(6000) },
+        `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(q)}&language=es&uselang=es&type=item&limit=6&format=json&origin=*`,
+        { signal: AbortSignal.timeout(5500) },
       ).then((r) => (r.ok ? r.json() : null)),
       fetch(
-        `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(q)}&language=en&uselang=es&type=item&limit=7&format=json&origin=*`,
-        { signal: AbortSignal.timeout(6000) },
+        `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(q)}&language=en&uselang=es&type=item&limit=6&format=json&origin=*`,
+        { signal: AbortSignal.timeout(5500) },
       ).then((r) => (r.ok ? r.json() : null)),
     ]);
 
@@ -297,17 +535,15 @@ async function searchWikidataBoardGames(query: string): Promise<BggSearchHit[]> 
     }
     if (!qids.length) return [];
 
-    // Consultamos las entidades completas para filtrar juegos de mesa/cartas/dados o con propiedad P2339 (BGG ID)
     const entRes = await fetch(
-      `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qids.slice(0, 10).join('|')}&props=labels|descriptions|claims&languages=es|en&format=json&origin=*`,
-      { signal: AbortSignal.timeout(6500) },
+      `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qids.slice(0, 8).join('|')}&props=labels|descriptions|claims&languages=es|en&format=json&origin=*`,
+      { signal: AbortSignal.timeout(6000) },
     );
     if (!entRes.ok) return [];
     const entJson = (await entRes.json()) as {
       entities?: Record<
         string,
         {
-          id?: string;
           labels?: Record<string, { value?: string }>;
           descriptions?: Record<string, { value?: string }>;
           claims?: Record<string, Array<{ mainsnak?: { datavalue?: { value?: unknown } } }>>;
@@ -315,38 +551,34 @@ async function searchWikidataBoardGames(query: string): Promise<BggSearchHit[]> 
       >;
     };
 
-    // IDs de clase Wikidata típicos de juegos de mesa / cartas / dados / fiesta
-    const GAME_QIDS = new Set([
-      'Q131436',   // board game
-      'Q142714',   // card game
-      'Q11410',    // game
-      'Q3244175',  // tabletop game
-      'Q1229025',  // dice game
-      'Q2299829',  // party game
-      'Q788553',   // dedicated deck card game
-      'Q1751730',  // tile-based game
-      'Q588150',   // cooperative board game
+    const STRICT_TABLETOP_QIDS = new Set([
+      'Q131436',  // board game
+      'Q142714',  // card game
+      'Q3244175', // tabletop game
+      'Q1229025', // dice game
+      'Q2299829', // party game
+      'Q788553',  // dedicated deck card game
+      'Q1751730', // tile-based game
+      'Q588150',  // cooperative board game
     ]);
 
     const hits: BggSearchHit[] = [];
-    for (const qid of qids.slice(0, 10)) {
+    for (const qid of qids.slice(0, 8)) {
       const ent = entJson.entities?.[qid];
       if (!ent) continue;
       const claims = ent.claims ?? {};
-      const bggIdStr = String(claims.P2339?.[0]?.mainsnak?.datavalue?.value ?? '').trim();
-      const bggId = Number(bggIdStr) || 0;
-
-      const instanceIds = (claims.P31 ?? []).map((c) => {
-        const val = c.mainsnak?.datavalue?.value as { id?: string } | undefined;
-        return val?.id ?? '';
-      });
+      const bggId = Number(String(claims.P2339?.[0]?.mainsnak?.datavalue?.value ?? '').trim()) || 0;
+      const instanceIds = (claims.P31 ?? []).map(
+        (c) => ((c.mainsnak?.datavalue?.value as { id?: string } | undefined)?.id ?? ''),
+      );
       const desc = ent.descriptions?.es?.value ?? ent.descriptions?.en?.value ?? '';
-      const looksLikeGame =
-        bggId > 0 ||
-        instanceIds.some((id) => GAME_QIDS.has(id)) ||
-        /juego de mesa|juego de cartas|juego de dados|board game|card game|tabletop game|dice game|party game/i.test(desc);
 
-      if (!looksLikeGame) continue;
+      const isTabletop =
+        bggId > 0 ||
+        instanceIds.some((id) => STRICT_TABLETOP_QIDS.has(id)) ||
+        /\b(juego de mesa|juego de cartas|juego de dados|board game|card game|tabletop game|dice game)\b/i.test(desc);
+
+      if (!isTabletop) continue;
 
       const label = ent.labels?.es?.value ?? ent.labels?.en?.value ?? q;
       const imgFile = claims.P18?.[0]?.mainsnak?.datavalue?.value;
@@ -355,27 +587,19 @@ async function searchWikidataBoardGames(query: string): Promise<BggSearchHit[]> 
           ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(imgFile.trim())}?width=700`
           : null;
 
-      // Año de publicación (P577 o P571)
       const timeVal = (claims.P577?.[0]?.mainsnak?.datavalue?.value ?? claims.P571?.[0]?.mainsnak?.datavalue?.value) as
         | { time?: string }
         | undefined;
       const yearMatch = timeVal?.time?.match(/([12]\d{3})/);
-      const year = yearMatch ? Number(yearMatch[1]) : null;
-
-      // Jugadores mín (P1872) / máx (P1873)
-      const minP = Number((claims.P1872?.[0]?.mainsnak?.datavalue?.value as { amount?: string } | undefined)?.amount) || 2;
-      const maxP = Number((claims.P1873?.[0]?.mainsnak?.datavalue?.value as { amount?: string } | undefined)?.amount) || 8;
 
       hits.push({
-        id: bggId || Math.abs(hashCode(qid)),
+        id: bggId || hashCode(qid),
         name: label,
-        year,
+        year: yearMatch ? Number(yearMatch[1]) : null,
         description: desc,
-        minPlayers: minP,
-        maxPlayers: Math.max(minP, maxP),
         thumbnail: commonsThumb,
         images: commonsThumb ? [commonsThumb] : [],
-        source: bggId ? `wikidata+bgg:${bggId}` : `wikidata:${qid}`,
+        source: bggId ? `wikidata-bgg:${bggId}` : `wikidata:${qid}`,
       });
     }
 
@@ -383,132 +607,128 @@ async function searchWikidataBoardGames(query: string): Promise<BggSearchHit[]> 
       'info',
       'bgg',
       'wikidata-search',
-      `Wikidata encontró ${hits.length} juegos (${hits.filter((h) => h.source?.includes('bgg:')).length} con ID de BGG)`,
-      { query: q, hits: hits.map((h) => ({ name: h.name, id: h.id, hasThumb: Boolean(h.thumbnail), source: h.source })) },
+      `Wikidata encontró ${hits.length} juegos verificados`,
+      { query: q, count: hits.length },
       performance.now() - t0,
     );
     return hits;
-  } catch (err) {
-    logDiag('warn', 'bgg', 'wikidata-search:error', (err as Error).message, { query: q });
+  } catch {
     return [];
   }
 }
 
-function hashCode(s: string): number {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
-  return (Math.abs(h) % 9000000) + 10000000; // >10M indica ID sintético no-BGG
-}
-
 /**
- * FUENTE 2: Buscador de portadas reales en tiendas españolas de juegos de mesa (Zacatrus y Dungeon Marvels).
- * Ideal para juegos editados en España ("La Cuenta", "Virus!", "Pelusas", "Exploding Minions", "Trio", etc.).
+ * Búsqueda PRECISA en tiendas españolas de juegos de mesa (Zacatrus + Dungeon Marvels):
+ * - Comprueba primero la ficha directa `https://zacatrus.es/<slug>.html` (ej. `https://zacatrus.es/jungo.html`!).
+ * - En listados de búsqueda, SOLO acepta imágenes cuyo `alt`, título de producto o nombre de fichero contenga las palabras
+ *   exactas del juego buscado (así jamás cuela `jungle_speed.jpg` cuando buscas `Jungo`!).
  */
-async function searchSpanishBoardgameStoreImages(query: string): Promise<string[]> {
+async function searchSpanishBoardgameStoreImages(query: string): Promise<{
+  images: string[];
+  matchedTitle?: string;
+  description?: string;
+}> {
   const q = query.trim();
-  if (!q) return [];
+  if (!q) return { images: [] };
   const imgs: string[] = [];
+  let matchedTitle: string | undefined;
+  let description: string | undefined;
+
   const add = (u: string | null) => {
     if (u && !imgs.includes(u)) imgs.push(u);
   };
 
-  const storeUrls = [
-    `https://zacatrus.es/catalogsearch/result/?q=${encodeURIComponent(q)}`,
-    `https://dungeonmarvels.com/buscar?controller=search&s=${encodeURIComponent(q)}`,
-  ];
+  const slug = normTokens(q).join('-');
 
-  await Promise.allSettled(
-    storeUrls.map(async (u) => {
-      const html = await fetchViaCorsCascade(u, 7500, 'spanish-store');
-      if (!html) return;
-      // Extraer imágenes de producto de Magento (Zacatrus media/catalog/product) y PrestaShop (DungeonMarvels)
-      for (const m of html.matchAll(
-        /(?:src|data-src|data-original)=["'](https?:\/\/[^"'\s<>]+?(?:catalog\/product|-\d+_(?:default|home|medium|large))[^"'\s<>]*?\.(?:jpg|jpeg|png|webp)(?:\?[^"'\s<>]*)?)["']/gi,
-      )) {
-        add(isCleanGameImageUrl(m[1]));
-      }
-      // Respaldo genérico de etiquetas img de producto en esas páginas
-      if (imgs.length < 4) {
-        for (const m of html.matchAll(/(?:src|data-src)=["'](https?:\/\/[^"'\s<>]+?\.(?:jpg|jpeg|png|webp))["']/gi)) {
-          const clean = isCleanGameImageUrl(m[1]);
-          if (clean && !/banner|slider|footer|header|theme|skin/i.test(clean)) add(clean);
+  // 1) Intento directo a la página exacta del juego en Zacatrus (`https://zacatrus.es/jungo.html`)
+  if (slug.length >= 3) {
+    const directZacaUrl = `https://zacatrus.es/${slug}.html`;
+    const [mlMeta, directHtml] = await Promise.all([
+      fetchMicrolinkPageMeta(directZacaUrl),
+      fetchViaCorsCascade(directZacaUrl, 7000, 'zacatrus-direct-slug'),
+    ]);
+
+    if (mlMeta && matchesWholeQueryTokens(mlMeta.title, q) && !/404|no encontrada/i.test(mlMeta.title)) {
+      matchedTitle = mlMeta.title.replace(/\s*[-|]\s*Zacatrus.*$/i, '').trim();
+      description = mlMeta.description;
+      if (mlMeta.imageUrl) add(mlMeta.imageUrl);
+    }
+
+    if (directHtml && !/<title>\s*(?:404|Página no encontrada)/i.test(directHtml.slice(0, 1500))) {
+      const titleM = directHtml.match(/<title>([^<]+)<\/title>/i);
+      const pageTitle = titleM ? titleM[1] : '';
+      if (matchesWholeQueryTokens(pageTitle, q)) {
+        if (!matchedTitle) matchedTitle = pageTitle.replace(/\s*[-|]\s*Zacatrus.*$/i, '').trim();
+        // Extraer og:image y fotos de galería del producto exacto
+        for (const m of directHtml.matchAll(
+          /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/gi,
+        )) {
+          add(isCleanGameImageUrl(m[1]));
+        }
+        for (const m of directHtml.matchAll(
+          /https?:\/\/zacatrus\.es\/media\/catalog\/product\/[^"'\s\\<>)]+?\.(?:jpg|jpeg|png|webp)/gi,
+        )) {
+          // En la página del producto filtramos solo fotos cuyo filename coincida con el slug o sean de galería principal (no relacionados)
+          const urlStr = m[0];
+          const fname = urlStr.split('/').pop() ?? '';
+          if (matchesWholeQueryTokens(fname, q) || imgs.length < 2) {
+            add(isCleanGameImageUrl(urlStr));
+          }
         }
       }
-    }),
-  );
-
-  logDiag('info', 'images', 'spanish-stores', `Tiendas ES devolvieron ${imgs.length} imágenes de producto para «${q}»`, {
-    query: q,
-    sample: imgs.slice(0, 4),
-  });
-  return imgs.slice(0, 14);
-}
-
-/**
- * FUENTE 3: Raspado del buscador clásico HTML de BGG (`boardgamegeek.com/geeksearch.php?action=search&objecttype=boardgame&q=...`),
- * que incluye en una sola tabla el ID del juego, el nombre, el año y la miniatura `cf.geekdo-images.com`!
- */
-async function searchBggClassicHtml(query: string): Promise<BggSearchHit[]> {
-  const url = `https://boardgamegeek.com/geeksearch.php?action=search&objecttype=boardgame&q=${encodeURIComponent(query.trim())}`;
-  const html = await fetchViaCorsCascade(url, 8500, 'bgg-geeksearch-html');
-  if (!html) return [];
-
-  const hits: BggSearchHit[] = [];
-  const seen = new Set<number>();
-
-  // En geeksearch.php cada fila `collection_row` contiene la miniatura cf.geekdo-images.com y el enlace `/boardgame/<id>/<slug>`
-  const rowBlocks = html.split(/<tr[^>]*id=["']row_/i).slice(1, 12);
-  for (const block of rowBlocks) {
-    const linkMatch = block.match(/href=["']\/boardgame(?:expansion)?\/(\d+)\/[^"']*["'][^>]*>([^<]+)<\/a>/i);
-    if (!linkMatch) continue;
-    const id = Number(linkMatch[1]);
-    if (!id || seen.has(id)) continue;
-    seen.add(id);
-    const name = linkMatch[2].replace(/&amp;/g, '&').replace(/&#039;/g, "'").trim();
-    const yearMatch = block.match(/class=["']smallerfont[^"']*["'][^>]*>\s*\((\d{4})\)\s*<\/span>/i);
-    const imgMatch = block.match(/src=["'](https?:\/\/cf\.geekdo-images\.com\/[^"']+)["']/i);
-    const thumb = imgMatch ? isCleanGameImageUrl(imgMatch[1]) : null;
-    hits.push({
-      id,
-      name: name || query,
-      year: yearMatch ? Number(yearMatch[1]) : null,
-      thumbnail: thumb,
-      images: thumb ? [thumb] : [],
-      source: 'bgg-html',
-    });
-  }
-
-  // También funciona si r.jina.ai devolvió formato Markdown `[Title](https://boardgamegeek.com/boardgame/341164/...)`
-  if (!hits.length) {
-    for (const m of html.matchAll(/\[([^\]]+)\]\(https?:\/\/(?:www\.)?boardgamegeek\.com\/boardgame\/(\d+)[^)]*\)/gi)) {
-      const id = Number(m[2]);
-      const title = m[1].trim();
-      if (!id || seen.has(id) || !title || /^image/i.test(title)) continue;
-      seen.add(id);
-      hits.push({ id, name: title, source: 'bgg-jina-md' });
-      if (hits.length >= 8) break;
     }
   }
 
-  logDiag('info', 'bgg', 'bgg-html-parse', `geeksearch.php extrajo ${hits.length} resultados`, {
-    query,
-    count: hits.length,
-    firstHit: hits[0] ?? null,
-  });
-  return hits;
+  // 2) Búsqueda por catálogo en Zacatrus y Dungeon Marvels EXIGIENDO coincidencia exacta de tokens en el alt o filename!
+  if (imgs.length < 3) {
+    const storeUrls = [
+      `https://zacatrus.es/catalogsearch/result/?q=${encodeURIComponent(q)}`,
+      `https://dungeonmarvels.com/buscar?controller=search&s=${encodeURIComponent(q)}`,
+    ];
+
+    await Promise.allSettled(
+      storeUrls.map(async (u) => {
+        const html = await fetchViaCorsCascade(u, 7000, 'spanish-store-verified');
+        if (!html) return;
+
+        // Buscar etiquetas <img ... alt="..." src="..."> donde el alt o el nombre del archivo coincida con el juego buscado!
+        for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+          const tag = m[0];
+          const srcM = tag.match(/(?:src|data-src|data-original)=["'](https?:\/\/[^"'\s<>]+?\.(?:jpg|jpeg|png|webp)(?:\?[^"'\s<>]*)?)["']/i);
+          if (!srcM) continue;
+          const altM = tag.match(/alt=["']([^"']+)["']/i);
+          const altText = altM ? altM[1] : '';
+          const fileName = srcM[1].split('/').pop() ?? '';
+
+          if (matchesWholeQueryTokens(altText, q) || matchesWholeQueryTokens(fileName, q)) {
+            add(isCleanGameImageUrl(srcM[1]));
+            if (!matchedTitle && altText && matchesWholeQueryTokens(altText, q)) {
+              matchedTitle = altText.trim();
+            }
+          }
+        }
+      }),
+    );
+  }
+
+  logDiag(
+    'info',
+    'images',
+    'spanish-stores-verified',
+    `Tiendas ES verificadas devolvieron ${imgs.length} imágenes exactas para «${q}»`,
+    { query: q, matchedTitle: matchedTitle ?? null, sample: imgs.slice(0, 5) },
+  );
+  return { images: imgs.slice(0, 14), matchedTitle, description };
 }
 
-/** Extrae imágenes de cualquier página web usando Microlink API (con y sin captura) + raspado de meta tags, JSON-LD y etiquetas img. */
+/** Extrae imágenes de cualquier página web usando Microlink API + raspado HTML/JSON-LD. */
 export async function extractImagesFromAnyWebUrl(rawUrl: string): Promise<string[]> {
   const cleanUrl = rawUrl.trim();
   const t0 = performance.now();
   logDiag('info', 'images', 'extract-url:start', `Extrayendo imágenes desde URL: ${cleanUrl}`, { url: cleanUrl });
 
   if (!/^https?:\/\//i.test(cleanUrl)) return [];
-  if (isDirectImageUrl(cleanUrl)) {
-    logDiag('info', 'images', 'extract-url:direct', 'La URL es un archivo de imagen directo', { url: cleanUrl });
-    return [cleanUrl];
-  }
+  if (isDirectImageUrl(cleanUrl)) return [cleanUrl];
 
   const found: string[] = [];
   const add = (u: unknown) => {
@@ -526,42 +746,21 @@ export async function extractImagesFromAnyWebUrl(rawUrl: string): Promise<string
     if (valid && !found.includes(valid)) found.push(valid);
   };
 
-  const bggId = /boardgamegeek\.com|geekdo\.com/i.test(cleanUrl) ? extractBggId(cleanUrl) : null;
+  const bggId = /boardgamegeek\.com|geekdo\.com|meeplay\.io/i.test(cleanUrl) ? extractBggId(cleanUrl) : null;
   if (bggId) {
     const det = await fetchBggDetails(bggId);
     if (det?.imageUrl) add(det.imageUrl);
     (det?.images ?? []).forEach(add);
   }
 
-  // 1) Microlink API (100 % CORS nativo desde navegador: extrae OpenGraph image, JSON-LD image y enlaces reales renderizados)
-  const microlinkTask = (async () => {
-    try {
-      const mlUrl = `https://api.microlink.io/?url=${encodeURIComponent(cleanUrl)}&meta=true`;
-      const mlRes = await fetch(mlUrl, { signal: AbortSignal.timeout(8000) });
-      const mlJson = (await mlRes.json().catch(() => null)) as {
-        status?: string;
-        data?: { image?: { url?: string }; logo?: { url?: string }; title?: string };
-      } | null;
-      logDiag('info', 'images', 'microlink-meta', `Microlink respondió HTTP ${mlRes.status}`, {
-        url: cleanUrl,
-        hasImage: Boolean(mlJson?.data?.image?.url),
-        imageUrl: mlJson?.data?.image?.url ?? null,
-        pageTitle: mlJson?.data?.title ?? null,
-      });
-      if (mlRes.ok && mlJson?.data?.image?.url) {
-        add(mlJson.data.image.url);
-      }
-    } catch (err) {
-      logDiag('warn', 'images', 'microlink-meta:error', (err as Error).message, { url: cleanUrl });
-    }
-  })();
+  const [mlMeta, html] = await Promise.all([
+    fetchMicrolinkPageMeta(cleanUrl),
+    fetchViaCorsCascade(cleanUrl, 7500, 'url-scrape'),
+  ]);
 
-  // 2) Raspado HTML completo mediante cascada CORS / Jina Reader
-  const htmlScrapeTask = (async () => {
-    const html = await fetchViaCorsCascade(cleanUrl, 8500, 'url-scrape');
-    if (!html) return;
+  if (mlMeta?.imageUrl) add(mlMeta.imageUrl);
 
-    // OpenGraph & Twitter Card images
+  if (html) {
     for (const m of html.matchAll(
       /<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url|:url)?|twitter:image(?::src)?)["'][^>]+content=["']([^"']+)["']/gi,
     )) {
@@ -572,41 +771,19 @@ export async function extractImagesFromAnyWebUrl(rawUrl: string): Promise<string
     )) {
       add(m[1]);
     }
-
-    // JSON-LD `"image": "https://..."` o `"image": ["https://..."]`
     for (const m of html.matchAll(/"image"\s*:\s*(?:\[\s*)?"(https?:\/\/[^"\\]+(?:\\.[^"\\]+)*)"/gi)) {
       add(m[1]);
     }
-
-    // CDN de BGG
     for (const m of html.matchAll(/https?:\/\/cf\.geekdo-images\.com\/[^"'\s\\<>)]+?\.(?:jpg|jpeg|png|webp)/gi)) {
       add(m[0]);
     }
-
-    // Etiquetas <img>, data-src, data-lazy-src, data-zoom-image y srcset
     for (const m of html.matchAll(
       /(?:src|data-src|data-lazy-src|data-original|data-old-hires|data-zoom-image)=["'](https?:\/\/[^"'\s<>]+?\.(?:jpg|jpeg|png|webp|avif)(?:\?[^"'\s<>]*)?)["']/gi,
     )) {
       add(m[1]);
     }
-
-    // Enlaces Markdown de Jina Reader `![alt](https://...)`
     for (const m of html.matchAll(/!\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/gi)) {
       add(m[1]);
-    }
-  })();
-
-  await Promise.allSettled([microlinkTask, htmlScrapeTask]);
-
-  // Si era una URL de BGG con slug (ej. /boardgame/341164/exploding-minions) y BGG bloqueó todos los proxies,
-  // extraemos el nombre del slug ("exploding minions") y buscamos imágenes en las fuentes abiertas automáticamente!
-  if (found.length === 0) {
-    const slugMatch = cleanUrl.match(/boardgame(?:expansion)?\/\d+\/([a-z0-9\-]+)/i) ?? cleanUrl.match(/\/([a-z0-9\-]{4,})(?:\.html|\/)?$/i);
-    if (slugMatch) {
-      const slugTitle = slugMatch[1].replace(/\-+/g, ' ').trim();
-      logDiag('info', 'images', 'extract-url:slug-fallback', `URL sin imágenes directas; buscando por título del enlace: «${slugTitle}»`);
-      const backup = await searchOpenWebGameImages(slugTitle);
-      backup.forEach(add);
     }
   }
 
@@ -618,22 +795,23 @@ export async function extractImagesFromAnyWebUrl(rawUrl: string): Promise<string
     { url: cleanUrl, count: found.length, sample: found.slice(0, 5) },
     performance.now() - t0,
   );
-  return found.slice(0, 32);
+  return found.slice(0, 30);
 }
 
 /**
- * Buscador abierto multi-motor de imágenes por nombre de juego (sin necesidad de URL):
- * Combina en paralelo:
- *  1) Wikidata (CORS nativo) + Galería BGG si tiene P2339
- *  2) Tiendas españolas de juegos de mesa (Zacatrus + Dungeon Marvels)
- *  3) BGG Search + Gallery
- *  4) Wikipedia ES/EN PageImages (CORS nativo) + Wikimedia Commons (CORS nativo)
+ * Buscador abierto de imágenes EXCLUSIVAMENTE DE JUEGOS DE MESA / CARTAS (sin Wikipedia genérica que colaba futbolistas):
+ *  1) Descubrimiento vía Jina Web Search (`s.jina.ai`) de su ficha BGG y reseñas/tiendas especializadas (Misut Meeple, Meeplay, Zacatrus...)
+ *  2) Galería oficial de BGG + Microlink sobre la ficha de BGG (`boardgamegeek.com/boardgame/<id>`)
+ *  3) Tiendas españolas con verificación estricta de título (`zacatrus.es/<slug>.html` y catálogo verificado)
+ *  4) Wikidata verificada (solo ítems de juegos de mesa)
  */
 export async function searchOpenWebGameImages(gameQuery: string): Promise<string[]> {
   const q = gameQuery.trim();
   if (!q) return [];
   const t0 = performance.now();
-  logDiag('info', 'images', 'open-search:start', `Iniciando búsqueda automática de imágenes para «${q}»`, { query: q });
+  logDiag('info', 'images', 'open-search:start', `Buscando imágenes verificadas de juego de mesa para «${q}»`, {
+    query: q,
+  });
 
   const results: string[] = [];
   const add = (u: string | null | undefined) => {
@@ -641,93 +819,55 @@ export async function searchOpenWebGameImages(gameQuery: string): Promise<string
     if (clean && !results.includes(clean)) results.push(clean);
   };
 
-  // 1) Wikidata + BGG ID oficial
-  const wikidataTask = (async () => {
-    const wdHits = await searchWikidataBoardGames(q);
-    for (const h of wdHits) {
-      add(h.thumbnail);
-      if (h.id > 0 && h.id < 10_000_000) {
-        const gal = await fetchBggGallery(h.id, 1);
-        gal.forEach(add);
-      }
-    }
-  })();
+  const [jinaDisc, storesRes, wdHits] = await Promise.all([
+    discoverGameViaJinaSearch(q),
+    searchSpanishBoardgameStoreImages(q),
+    searchWikidataBoardGames(q),
+  ]);
 
-  // 2) Tiendas españolas (portadas oficiales de cajas en español)
-  const storesTask = (async () => {
-    const storeImgs = await searchSpanishBoardgameStoreImages(q);
-    storeImgs.forEach(add);
-  })();
+  // 1) Imágenes directas de BGG encontradas por Jina
+  jinaDisc.directImages.forEach(add);
 
-  // 3) BGG Search directo
-  const bggTask = (async () => {
-    const hits = await searchBggGames(q, { skipOpenImageFallback: true });
-    for (const h of hits.slice(0, 5)) {
-      add(h.thumbnail);
-      (h.images ?? []).forEach(add);
-    }
-    if (hits[0]?.id && hits[0].id < 10_000_000) {
-      const gal = await fetchBggGallery(hits[0].id, 1);
+  // 2) Si Jina o Wikidata encontraron el ID oficial de BGG (ej. 424816 para Jungo), extraemos portada y galería oficial!
+  const bggIds = Array.from(
+    new Set([
+      ...jinaDisc.bggHits.map((h) => h.id),
+      ...wdHits.filter((h) => h.id > 0 && h.id < 10_000_000).map((h) => h.id),
+    ]),
+  ).slice(0, 2);
+
+  await Promise.allSettled(
+    bggIds.map(async (id) => {
+      const gal = await fetchBggGallery(id, 1);
       gal.forEach(add);
-    }
-  })();
+    }),
+  );
 
-  // 4) Wikipedia ES + EN PageImages (100 % CORS nativo)
-  const wikiTask = (async () => {
-    for (const lang of ['es', 'en']) {
-      try {
-        const u = `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
-          `${q} juego OR game`,
-        )}&gsrlimit=6&prop=pageimages&piprop=original|thumbnail&pithumbsize=700&format=json&origin=*`;
-        const r = await fetch(u, { signal: AbortSignal.timeout(6000) });
-        if (!r.ok) continue;
-        const j = (await r.json()) as {
-          query?: { pages?: Record<string, { original?: { source?: string }; thumbnail?: { source?: string } }> };
-        };
-        for (const p of Object.values(j.query?.pages ?? {})) {
-          add(p.original?.source || p.thumbnail?.source);
-        }
-      } catch {
-        // ignore
-      }
-    }
-  })();
+  // 3) Imágenes verificadas de tiendas españolas (ej. zacatrus.es/jungo.html)
+  storesRes.images.forEach(add);
 
-  // 5) Wikimedia Commons (100 % CORS nativo)
-  const commonsTask = (async () => {
-    for (const term of [`${q} game`, q]) {
-      try {
-        const u = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
-          term,
-        )}&gsrlimit=10&prop=imageinfo&iiprop=url&iiurlwidth=700&format=json&origin=*`;
-        const r = await fetch(u, { signal: AbortSignal.timeout(6000) });
-        if (!r.ok) continue;
-        const j = (await r.json()) as {
-          query?: { pages?: Record<string, { imageinfo?: { thumburl?: string; url?: string }[] }> };
-        };
-        for (const p of Object.values(j.query?.pages ?? {})) {
-          const info = p.imageinfo?.[0];
-          const cand = info?.thumburl || info?.url;
-          if (cand && /\.(?:jpg|jpeg|png|webp)$/i.test(cand)) add(cand);
-        }
-        if (results.length >= 8) break;
-      } catch {
-        // ignore
-      }
-    }
-  })();
+  // 4) Imágenes de Wikidata (solo si el ítem es un juego de mesa verificado)
+  wdHits.forEach((h) => add(h.thumbnail));
 
-  await Promise.allSettled([wikidataTask, storesTask, bggTask, wikiTask, commonsTask]);
+  // 5) Si aún tenemos pocas imágenes y Jina encontró reseñas/tiendas del juego (ej. misutmeeple.com/2025/04/resena-jungo/ o meeplay.io), extraemos sus fotos reales!
+  if (results.length < 6 && jinaDisc.extraPageUrls.length > 0) {
+    await Promise.allSettled(
+      jinaDisc.extraPageUrls.slice(0, 3).map(async (pageUrl) => {
+        const imgs = await extractImagesFromAnyWebUrl(pageUrl);
+        imgs.slice(0, 8).forEach(add);
+      }),
+    );
+  }
 
   logDiag(
-    results.length > 0 ? 'info' : 'error',
+    results.length > 0 ? 'info' : 'warn',
     'images',
     'open-search:done',
-    `Búsqueda abierta para «${q}» completada: ${results.length} imágenes encontradas`,
-    { query: q, totalFound: results.length, sample: results.slice(0, 6) },
+    `Búsqueda verificada para «${q}»: ${results.length} imágenes de juego encontradas`,
+    { query: q, totalFound: results.length, bggIdsUsed: bggIds, sample: results.slice(0, 6) },
     performance.now() - t0,
   );
-  return results.slice(0, 30);
+  return results.slice(0, 28);
 }
 
 export async function fetchBggGallery(gameId: number, page = 1): Promise<string[]> {
@@ -737,6 +877,7 @@ export async function fetchBggGallery(gameId: number, page = 1): Promise<string[
     if (u && !collected.includes(u)) collected.push(u);
   };
 
+  // 1) API oficial JSON `api.geekdo.com/api/images` (intenta fetch directo del navegador + Worker + allorigins)
   const urlsToTry = [
     `https://api.geekdo.com/api/images?ajax=1&gallery=all&nosession=1&objectid=${gameId}&objecttype=thing&pageid=${page}&showcount=24&sort=hot`,
     ...(page === 1
@@ -756,31 +897,15 @@ export async function fetchBggGallery(gameId: number, page = 1): Promise<string[
     }
   }
 
-  // Respaldo sobre la página pública de BGG (Microlink CORS nativo + HTML scraping)
+  // 2) Respaldo infalible CORS nativo: Microlink sobre `https://boardgamegeek.com/boardgame/<gameId>` (extrae el og:image oficial de la caja en BGG!)
   if (collected.length === 0 && page === 1) {
     const bggPageUrl = `https://boardgamegeek.com/boardgame/${gameId}`;
-    try {
-      const mlRes = await fetch(`https://api.microlink.io/?url=${encodeURIComponent(bggPageUrl)}`, {
-        signal: AbortSignal.timeout(7500),
-      });
-      if (mlRes.ok) {
-        const mlJson = (await mlRes.json()) as { data?: { image?: { url?: string } } };
-        add(isCleanGameImageUrl(mlJson?.data?.image?.url));
-      }
-    } catch {
-      // ignore
-    }
+    const ml = await fetchMicrolinkPageMeta(bggPageUrl);
+    if (ml?.imageUrl) add(ml.imageUrl);
 
-    const html = await fetchViaCorsCascade(bggPageUrl, 8000, 'bgg-page-html');
-    if (html) {
-      const matches = html.match(/https:\/\/cf\.geekdo-images\.com\/[^"'\s\\<>)]+?\.(?:jpg|jpeg|png|webp)/gi) ?? [];
-      for (const raw of matches) {
-        const unescaped = raw.replace(/\\\//g, '/');
-        if (!/avatar|micro|__square|30x30|24x24/i.test(unescaped)) {
-          add(unescaped);
-        }
-      }
-    }
+    // También probamos Meeplay (espejo europeo limpio sincronizado con los IDs de BGG!)
+    const meeplayMl = await fetchMicrolinkPageMeta(`https://www.meeplay.io/en/juegos-de-mesa/game-${gameId}`);
+    if (meeplayMl?.imageUrl) add(meeplayMl.imageUrl);
   }
 
   logDiag('info', 'bgg', 'bgg-gallery:result', `Galería BGG #${gameId} (pág ${page}): ${collected.length} imágenes`, {
@@ -805,34 +930,47 @@ export async function fetchBggDetails(gameId: number, fallbackTitle?: string): P
       manufacturer: '',
       minPlayers: 2,
       maxPlayers: 8,
-      durationText: '25 min',
+      durationText: '20 min',
       imageUrl: imgs[0] ?? null,
       images: imgs.slice(0, 16),
     };
   }
 
   const apiUrl = `https://api.geekdo.com/api/geekitems?nosession=1&objectid=${gameId}&objecttype=thing`;
-  const [itemData, gallery] = await Promise.all([
+  const bggWebUrl = `https://boardgamegeek.com/boardgame/${gameId}`;
+
+  const [itemData, gallery, mlMeta] = await Promise.all([
     fetchJsonCascade<{ item?: Record<string, unknown> }>(apiUrl, `bgg-details-${gameId}`),
     fetchBggGallery(gameId, 1),
+    fetchMicrolinkPageMeta(bggWebUrl),
   ]);
 
   const it = itemData?.item;
-  const resolvedName = String(it?.name ?? fallbackTitle ?? `Juego #${gameId}`);
-  const itemCover = it ? extractImageFromGeekdoObj(it) : null;
-  let allImages = Array.from(new Set([...(itemCover ? [itemCover] : []), ...gallery]));
+  const cleanMlTitle = mlMeta?.title
+    ?.replace(/\s*\(\d{4}\)\s*$/, '')
+    .replace(/^BoardGameGeek.*$/i, '')
+    .trim();
+  const resolvedName = String(it?.name || cleanMlTitle || fallbackTitle || `Juego #${gameId}`);
 
-  // Si BGG bloqueó las imágenes pero tenemos el nombre del juego, buscamos portadas reales en tiendas ES / Wikidata / Web!
-  if (allImages.length === 0 && resolvedName && !resolvedName.startsWith('Juego #')) {
-    const webImgs = await searchOpenWebGameImages(resolvedName);
-    allImages = webImgs;
+  const itemCover = it ? extractImageFromGeekdoObj(it) : mlMeta?.imageUrl ?? null;
+  let allImages = Array.from(
+    new Set([...(itemCover ? [itemCover] : []), ...(mlMeta?.imageUrl ? [mlMeta.imageUrl] : []), ...gallery]),
+  );
+
+  // Si BGG solo nos dio 0 o 1 imagen (por bloqueo Cloudflare), enriquecemos con tiendas ES y reseñas verificadas de ese título!
+  if (allImages.length <= 1 && resolvedName && !resolvedName.startsWith('Juego #')) {
+    const [storesRes, jinaDisc] = await Promise.all([
+      searchSpanishBoardgameStoreImages(resolvedName),
+      discoverGameViaJinaSearch(resolvedName),
+    ]);
+    for (const u of storesRes.images) if (!allImages.includes(u)) allImages.push(u);
+    for (const pageU of jinaDisc.extraPageUrls.slice(0, 2)) {
+      const extraImgs = await extractImagesFromAnyWebUrl(pageU);
+      for (const u of extraImgs.slice(0, 6)) if (!allImages.includes(u)) allImages.push(u);
+    }
   }
 
-  if (!it && !allImages.length) {
-    logDiag('warn', 'bgg', 'bgg-details:empty', `No se obtuvieron detalles ni imágenes para BGG #${gameId}`, {
-      gameId,
-      fallbackTitle,
-    });
+  if (!it && !mlMeta && !allImages.length) {
     return null;
   }
 
@@ -840,7 +978,8 @@ export async function fetchBggDetails(gameId: number, fallbackTitle?: string): P
   const linksMan =
     ((it?.links as { boardgamepublisher?: { name?: string }[] } | undefined)?.boardgamepublisher ?? [])[0]?.name ?? '';
 
-  const plainDesc = String(it?.description ?? it?.short_description ?? '')
+  const rawDesc = String(it?.description ?? it?.short_description ?? mlMeta?.description ?? '');
+  const plainDesc = rawDesc
     .replace(/<[^>]+>/g, ' ')
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, '&')
@@ -855,7 +994,7 @@ export async function fetchBggDetails(gameId: number, fallbackTitle?: string): P
     description: plainDesc.slice(0, 420),
     manufacturer: repMan || linksMan || '',
     minPlayers: Number(it?.minplayers) || 2,
-    maxPlayers: Number(it?.maxplayers) || 8,
+    maxPlayers: Number(it?.maxplayers) || 6,
     durationText: formatDuration(it?.minplaytime, it?.maxplaytime),
     imageUrl: itemCover ?? allImages[0] ?? null,
     images: allImages.slice(0, 20),
@@ -865,25 +1004,22 @@ export async function fetchBggDetails(gameId: number, fallbackTitle?: string): P
     'info',
     'bgg',
     'bgg-details:done',
-    `Ficha cargada para «${result.name}» (#${gameId}) con ${result.images.length} imágenes`,
+    `Ficha completada para «${result.name}» (#${gameId}) con ${result.images.length} imágenes`,
     { gameId, name: result.name, imagesCount: result.images.length, cover: result.imageUrl },
     performance.now() - t0,
   );
   return result;
 }
 
-export async function searchBggGames(
-  query: string,
-  opts: { skipOpenImageFallback?: boolean } = {},
-): Promise<BggSearchHit[]> {
+export async function searchBggGames(query: string): Promise<BggSearchHit[]> {
   const q = query.trim();
   if (!q) return [];
   const t0 = performance.now();
   logDiag('info', 'bgg', 'search-games:start', `Buscando juego: «${q}»`, { query: q });
 
-  // Si el usuario pegó directamente una URL (de BGG o de cualquier tienda/web)
+  // Caso 1: El usuario pegó una URL (de BGG, Meeplay, Zacatrus, Devir, Amazon...)
   if (/^https?:\/\//i.test(q)) {
-    const directBggId = /boardgamegeek\.com|geekdo\.com/i.test(q) ? extractBggId(q) : null;
+    const directBggId = /boardgamegeek\.com|geekdo\.com|meeplay\.io/i.test(q) ? extractBggId(q) : null;
     if (directBggId) {
       const slugMatch = q.match(/boardgame(?:expansion)?\/\d+\/([a-z0-9\-]+)/i);
       const hintName = slugMatch ? slugMatch[1].replace(/\-+/g, ' ') : undefined;
@@ -906,7 +1042,6 @@ export async function searchBggGames(
         ];
       }
     }
-    // Cualquier otra URL de tienda (Zacatrus, Amazon, Devir...)
     const imgs = await extractImagesFromAnyWebUrl(q);
     const slugMatch = q.match(/\/([a-z0-9\-]{3,})(?:\.html|\/|\?|$)/i);
     const titleGuess = slugMatch ? slugMatch[1].replace(/\-+/g, ' ') : q;
@@ -921,10 +1056,11 @@ export async function searchBggGames(
     ];
   }
 
-  // Búsqueda en paralelo en 3 motores:
-  // 1) API JSON de Geekdo (`api.geekdo.com/api/geekitems`)
-  // 2) Tabla HTML clásica `geeksearch.php` (incluye miniaturas en la propia búsqueda)
-  // 3) Wikidata CORS nativo (resuelve títulos en español + ID BGG P2339 + foto Commons)
+  // Caso 2: Búsqueda en paralelo por nombre en 4 motores especializados en juegos de mesa:
+  // A) API JSON de Geekdo (`api.geekdo.com/api/geekitems`)
+  // B) Jina Web Search (`s.jina.ai` -> descubre el ID real de BGG como `424816` para Jungo 2025 + reseñas)
+  // C) Wikidata estricta de juegos de mesa (`origin=*`)
+  // D) Tiendas españolas con coincidencia exacta de título (`zacatrus.es/<slug>.html` + catálogo verificado)
   const geekdoJsonTask = (async (): Promise<BggSearchHit[]> => {
     const url = `https://api.geekdo.com/api/geekitems?nosession=1&search=${encodeURIComponent(q)}&objecttype=thing&subtype=boardgame&pageid=1`;
     const data = await fetchJsonCascade<{ items?: Record<string, unknown>[] }>(url, 'bgg-geekitems-search');
@@ -950,10 +1086,11 @@ export async function searchBggGames(
     return out;
   })();
 
-  const [jsonRes, htmlRes, wdRes] = await Promise.allSettled([
+  const [jsonRes, jinaRes, wdRes, storesRes] = await Promise.allSettled([
     geekdoJsonTask,
-    searchBggClassicHtml(q),
+    discoverGameViaJinaSearch(q),
     searchWikidataBoardGames(q),
+    searchSpanishBoardgameStoreImages(q),
   ]);
 
   const merged: BggSearchHit[] = [];
@@ -976,51 +1113,56 @@ export async function searchBggGames(
     }
   };
 
-  // Priorizamos Wikidata en español (si tiene ID BGG real) + Geekdo JSON + BGG HTML
-  if (wdRes.status === 'fulfilled') ingest(wdRes.value);
   if (jsonRes.status === 'fulfilled') ingest(jsonRes.value);
-  if (htmlRes.status === 'fulfilled') ingest(htmlRes.value);
+  if (jinaRes.status === 'fulfilled') ingest(jinaRes.value.bggHits);
+  if (wdRes.status === 'fulfilled') ingest(wdRes.value);
 
-  // Si los primeros resultados no traen miniatura todavía, enriquecemos el top 3 con imágenes de tiendas ES / BGG Gallery
-  if (!opts.skipOpenImageFallback && merged.length > 0 && !merged[0].thumbnail) {
-    const storeImgs = await searchSpanishBoardgameStoreImages(q);
-    if (storeImgs.length > 0) {
-      merged[0].thumbnail = storeImgs[0];
-      merged[0].images = Array.from(new Set([...(merged[0].images ?? []), ...storeImgs]));
-    } else if (merged[0].id > 0 && merged[0].id < 10_000_000) {
-      const gal = await fetchBggGallery(merged[0].id, 1);
-      if (gal.length > 0) {
-        merged[0].thumbnail = gal[0];
-        merged[0].images = gal;
-      }
-    }
-  }
+  const storeData = storesRes.status === 'fulfilled' ? storesRes.value : { images: [] };
 
-  // Si ningún motor de BGG/Wikidata devolvió coincidencias (ej. juego español exclusivo en Zacatrus), creamos resultado con las imágenes de tiendas ES / Web!
-  if (!opts.skipOpenImageFallback && merged.length === 0) {
-    const openImgs = await searchOpenWebGameImages(q);
-    if (openImgs.length > 0) {
-      merged.push({
-        id: hashCode(q),
-        name: q,
-        thumbnail: openImgs[0],
-        images: openImgs,
-        source: 'open-web-stores',
-      });
-    }
+  // Enriquecer miniaturas de los primeros resultados que tengan ID de BGG pero aún no tengan portada
+  if (merged.length > 0) {
+    await Promise.allSettled(
+      merged.slice(0, 3).map(async (hit, idx) => {
+        if (!hit.thumbnail && hit.id > 0 && hit.id < 10_000_000) {
+          const ml = await fetchMicrolinkPageMeta(`https://boardgamegeek.com/boardgame/${hit.id}`);
+          if (ml?.imageUrl) {
+            hit.thumbnail = ml.imageUrl;
+            hit.images = Array.from(new Set([ml.imageUrl, ...(hit.images ?? [])]));
+          }
+          if (ml?.description && !hit.description) hit.description = ml.description;
+        }
+        // Si es el primer resultado exacto y tenemos fotos verificadas de tienda española, añadirlas a su galería
+        if (idx === 0 && storeData.images.length > 0 && matchesWholeQueryTokens(hit.name, q)) {
+          if (!hit.thumbnail) hit.thumbnail = storeData.images[0];
+          hit.images = Array.from(new Set([...(hit.images ?? []), ...storeData.images]));
+        }
+      }),
+    );
+  } else if (storeData.images.length > 0) {
+    // Juego exclusivo encontrado en tienda española verificada (ej. Zacatrus)
+    merged.push({
+      id: hashCode(q),
+      name: storeData.matchedTitle || q,
+      description: storeData.description || '',
+      thumbnail: storeData.images[0],
+      images: storeData.images,
+      source: 'zacatrus-es',
+    });
   }
 
   logDiag(
     merged.length > 0 ? 'info' : 'warn',
     'bgg',
     'search-games:done',
-    `Búsqueda «${q}» finalizada con ${merged.length} resultados (${merged.filter((m) => Boolean(m.thumbnail)).length} con portada)`,
+    `Búsqueda «${q}» completada en ${Math.round(performance.now() - t0)} ms: ${merged.length} juegos (${merged.filter((m) => Boolean(m.thumbnail)).length} con portada)`,
     {
       query: q,
+      workerOutdatedV11: workerKnownOutdatedV11,
       resultsCount: merged.length,
       topResults: merged.slice(0, 5).map((m) => ({
         id: m.id,
         name: m.name,
+        year: m.year,
         hasThumbnail: Boolean(m.thumbnail),
         source: m.source,
       })),
