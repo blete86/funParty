@@ -70,7 +70,7 @@ export function alpha(hex: string, a: number) {
 export const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ''));
 
 /** Lee un archivo de imagen como data URL reducida (máx. 1024 px) para guardarla en la ficha. */
-export function imageFileToDataUrl(file: File, max = 1024): Promise<string> {
+export function imageFileToDataUrl(file: File, max = 1024, quality = 0.85): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -81,7 +81,7 @@ export function imageFileToDataUrl(file: File, max = 1024): Promise<string> {
       canvas.height = Math.round(img.height * scale);
       canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/jpeg', 0.85));
+      resolve(canvas.toDataURL('image/jpeg', quality));
     };
     img.onerror = () => reject(new Error('No se pudo leer la imagen'));
     img.src = url;

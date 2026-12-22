@@ -438,7 +438,7 @@ export function parseCommand(
     const dudaMatch = cleanedWake.match(/^(?:duda|pregunta(?:\s+de\s+reglas)?)(?:\s+(?:en|de|sobre)(?:\s+el\s+juego)?\s+([^:,?¿]+))?\s*[:,]?\s*(.+)$/i);
     if (dudaMatch && dudaMatch[2]?.trim().length >= 3) {
       const hint = dudaMatch[1]?.trim() || null;
-      const foundG = hint ? findGameInText(norm(hint), games)?.game ?? matchName(hint, games) : null;
+      const foundG = hint ? findGame(hint, games)?.game ?? matchName(hint, games) : null;
       return {
         type: 'rule_question',
         game: foundG,
@@ -450,7 +450,7 @@ export function parseCommand(
     const enElJuegoMatch = cleanedWake.match(/^en\s+el\s+juego\s+([^:,?¿]+?)\s*(?:[:,]\s*|\s+(?=¿|que\b|qué\b|como\b|cómo\b|cuando\b|cuándo\b|puedo\b|se\s+puede\b|cuantas\b|cuántas\b|cuantos\b|cuántos\b|quien\b|quién\b|vale\b))(.+)$/i);
     if (enElJuegoMatch && enElJuegoMatch[2]?.trim().length >= 3) {
       const hint = enElJuegoMatch[1].trim();
-      const foundG = findGameInText(norm(hint), games)?.game ?? matchName(hint, games);
+      const foundG = findGame(hint, games)?.game ?? matchName(hint, games);
       return {
         type: 'rule_question',
         game: foundG,

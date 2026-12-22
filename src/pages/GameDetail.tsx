@@ -228,6 +228,19 @@ export default function GameDetail() {
           </Link>
           <button
             type="button"
+            aria-label="Reglamento oficial PDF"
+            title="Ver, buscar o subir el reglamento oficial en PDF"
+            onClick={() => setPdfOpen(true)}
+            className="relative flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-line-strong bg-surface px-3.5 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+          >
+            <FileText className="size-4 text-violet-400" />
+            <span>PDF</span>
+            {(Boolean(game.rules_pdf_url?.trim()) || Boolean(game.local_pdf_name)) && (
+              <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-400 ring-2 ring-page" />
+            )}
+          </button>
+          <button
+            type="button"
             aria-label="Editar parámetros"
             onClick={() => setEditing(true)}
             className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
