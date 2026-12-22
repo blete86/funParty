@@ -1,7 +1,7 @@
 {
   "_schema": "fun-party-game-template-v2",
   "_app": "Fun Party",
-  "_app_version": "4.4.0",
+  "_app_version": "4.5.0",
   "_instrucciones_para_la_IA": {
     "rol_y_objetivo": "Actúa como un experto documentalista de juegos de mesa y cartas. Tu tarea es rellenar esta plantilla JSON con los datos oficiales, verificados y en español de España del juego (o juegos) que te pida el usuario, para importarlos directamente en la aplicación Fun Party.",
     "entrega_obligatoria": "DEBES DEVOLVER EL RESULTADO COMO UN ARCHIVO .JSON DESCARGABLE (por ejemplo: nombre-del-juego-funparty.json) codificado en UTF-8, con JSON 100 % válido (sin comentarios // ni comas finales). Conserva la matriz \"games\" con 1 objeto por cada juego solicitado (puedes eliminar este bloque \"_instrucciones_para_la_IA\" o dejarlo, la app acepta ambos).",
@@ -9,7 +9,7 @@
     "limites_estrictos_de_extension_para_cuadrar_con_la_app": {
       "name": "Nombre comercial oficial del juego (máx. 60 caracteres).",
       "emoji": "Exactamente 1 emoji representativo del tema del juego.",
-      "color": "Color hexadecimal principal acorde a la caja del juego (formato \"#RRGGBB\", ej. \"#E11D48\").",
+      "color": "Color de ACENTO VIVO y LUMINOSO en formato hexadecimal \"#RRGGBB\" acorde al arte del juego (ej. \"#10B981\" esmeralda, \"#F59E0B\" ámbar, \"#E11D48\" rubí, \"#8B5CF6\" violeta, \"#06B6D4\" cian). PROHIBIDO usar negro, carbón, gris oscuro o blanco (NUNCA uses \"#000000\", \"#18181B\", \"#111111\" ni \"#FFFFFF\"), porque este color tiñe los botones de Jugar, números de pasos y estrellas sobre fondo oscuro.",
       "category": "Categoría muy corta de 1 a 3 palabras (máx. 28 caracteres, ej. \"Cartas / Acción\", \"Bazas / Piratas\", \"Dados\").",
       "manufacturer": "Nombre de la editorial o fabricante principal (máx. 50 caracteres, ej. \"Cocktail Games / Zacatrus\").",
       "duration_text": "Duración media oficial indicada por el fabricante (formato corto, ej. \"15 min\" o \"20–30 min\").",
@@ -39,7 +39,8 @@
       "image_url": "URL directa (https://...) verificada y pública de la PORTADA de la caja del juego (preferiblemente .jpg, .png o .webp, sin marcas de agua ni banners). Si no puedes verificar una URL real activa, pon null (NUNCA inventes URLs falsas).",
       "images": "Array de entre 1 y 8 URLs directas verificadas: la primera debe ser la portada de la caja y el resto fotos reales de las PIEZAS DEL INTERIOR (cartas desplegadas, dados, fichas o tablero). NUNCA inventes URLs que den error 404.",
       "rules_url": "URL de la página oficial del juego o su ficha de referencia.",
-      "rules_pdf_url": "URL directa a un archivo .pdf público con el reglamento oficial (preferiblemente en español; si solo existe en inglés, válido). Si no existe URL directa verificada a un .pdf, déjalo en \"\"."
+      "rules_pdf_url": "URL directa a un archivo .pdf público con el reglamento oficial (preferiblemente en español; si solo existe en inglés, válido). Si no existe URL directa verificada a un .pdf, déjalo en \"\".",
+      "bgg_id": "Número entero con el ID oficial del juego en BoardGameGeek si existe (ej. 424816 para Jungo), o null si no tiene. Si dejas \"image_url\": null e \"images\": [], Fun Party usará automáticamente \"bgg_id\", \"rules_url\" y \"name\" al importar este JSON para buscar y descargar la portada real de la caja y las fotos de los componentes."
     },
     "cartas_especiales_o_componentes_clave": {
       "cuando_incluirlas": "Si el juego tiene cartas especiales, de acción, personajes con habilidad o fichas con efecto (ej. UNO, UNO Flip, Exploding Kittens/Minions, Virus!, Skull King, Cabo, Flip 7, Love Letter, Jungo, etc.), rellena el array \"special_cards\" con TODAS las cartas/piezas especiales relevantes (entre 2 y 12 cartas). Si es un juego abstracto sin cartas/piezas especiales, deja \"special_cards\": [].",

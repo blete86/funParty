@@ -3,12 +3,13 @@ import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { keys, useGames, useInvalidate } from '../hooks/queries';
 import { api } from '../lib/api';
+import { extractBggId, extractImagesFromAnyWebUrl, fetchBggDetails, searchOpenWebGameImages } from '../lib/bgg';
 import {
   buildMasterGameTemplateObject,
   exportGamesToJsonObject,
   parseImportedGamesJson,
 } from '../lib/gameTemplate';
-import { cn, norm } from '../lib/utils';
+import { cn, ensureVibrantGameColor, norm } from '../lib/utils';
 import { GameIcon } from './GameIcon';
 import { Button } from './ui/Button';
 
@@ -65,17 +66,59 @@ export function GamesImportExportSettings() {
         if (!name) continue;
         const existing = games.find((g) => norm(g.name) === norm(name));
 
-        const imgs = Array.isArray(rawGame.images)
+        let imgs = Array.isArray(rawGame.images)
           ? (rawGame.images as unknown[]).filter((u): u is string => typeof u === 'string' && Boolean(u.trim()))
           : [];
-        const cover =
+        let cover =
           typeof rawGame.image_url === 'string' && rawGame.image_url.trim()
             ? rawGame.image_url.trim()
             : imgs[0] ?? null;
 
+        // Si el JSON de la IA viene sin portada o sin galería de imágenes, las buscamos automáticamente ahora mismo!
+        const rulesUrlStr = typeof rawGame.rules_url === 'string' ? rawGame.rules_url.trim() : '';
+        const bggIdNum =
+          (typeof rawGame.bgg_id === 'number' && rawGame.bgg_id > 0 ? rawGame.bgg_id : null) ??
+          (rulesUrlStr ? extractBggId(rulesUrlStr) : null);
+
+        if (!cover || imgs.length === 0) {
+          toast.message(`Buscando portada e imágenes reales para «${name}»…`);
+          if (bggIdNum) {
+            const det = await fetchBggDetails(bggIdNum, name);
+            if (det?.images?.length) {
+              imgs = Array.from(new Set([...imgs, ...det.images]));
+              if (!cover) cover = det.imageUrl ?? det.images[0] ?? null;
+            }
+          }
+          if ((!cover || imgs.length < 2) && rulesUrlStr && /^https?:\/\//i.test(rulesUrlStr)) {
+            const fromUrl = await extractImagesFromAnyWebUrl(rulesUrlStr);
+            if (fromUrl.length) {
+              imgs = Array.from(new Set([...imgs, ...fromUrl]));
+              if (!cover) cover = fromUrl[0] ?? null;
+            }
+          }
+          if (!cover || imgs.length === 0) {
+            const openImgs = await searchOpenWebGameImages(name);
+            if (openImgs.length) {
+              imgs = Array.from(new Set([...imgs, ...openImgs]));
+              if (!cover) cover = openImgs[0] ?? null;
+            }
+          }
+        }
+
+        // Si estamos actualizando un juego que ya tenía imágenes locales válidas y el JSON traía images:[], conservamos las que hubiera si la búsqueda no encontró nuevas
+        if (!cover && existing?.image_url) cover = existing.image_url;
+        if (imgs.length === 0 && existing?.images?.length) imgs = existing.images;
+
+        const vibrantColor = ensureVibrantGameColor(
+          typeof rawGame.color === 'string' ? rawGame.color : existing?.color,
+          name,
+        );
+
         const payload: Record<string, unknown> = {
           ...rawGame,
           name,
+          color: vibrantColor,
+          ...(bggIdNum ? { bgg_id: bggIdNum } : {}),
           image_url: cover,
           images: cover && !imgs.includes(cover) ? [cover, ...imgs] : imgs,
           ai_status: 'ready',

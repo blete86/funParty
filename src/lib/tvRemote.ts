@@ -1,26 +1,23 @@
 /**
- * Navegación espacial con cruceta (D-Pad ↑ ↓ ← →, Enter/OK, Escape/Back) para TV y tablets con teclado,
- * más detección global del botón de Micrófono / Voz / Búsqueda del mando a distancia de la TV.
+ * Navegación con mando a distancia EXCLUSIVA del Modo TV (`layoutMode === 'tv'`).
+ * - Eliminados todos los atajos de letras (ni 't'/keyCode 84 ni 'm') para que escribir en cualquier pantalla jamás abra el micro.
+ * - Solo funciona cuando el usuario tiene activo el Modo TV:
+ *   1) Cruceta direccional (↑ ↓ ← →) para mover el foco entre botones.
+ *   2) Botón físico de micrófono/asistente del mando Smart TV (`AudioInput`, `MicrophoneToggle`, `VoiceDial`,
+ *      `SpeechInputToggle`, `LaunchAssistant`, `BrowserSearch`) o tecla de función `F2` (fuera de campos de texto).
  */
 import { useEffect } from 'react';
+import { loadDisplayPrefs } from './displayPrefs';
 
 export const TV_VOICE_TRIGGER_EVENT = 'funparty:tv-voice-trigger';
 
-const VOICE_REMOTE_KEYS = new Set([
+const TV_REMOTE_VOICE_KEYS = new Set([
   'AudioInput',
   'MicrophoneToggle',
   'VoiceDial',
   'SpeechInputToggle',
   'BrowserSearch',
-  'Search',
   'LaunchAssistant',
-  'F2', // Atajo universal rápido en mandos / teclados inalámbricos de TV
-]);
-
-const VOICE_KEYCODES = new Set([
-  84,  // Android KEYCODE_SEARCH
-  219, // Android KEYCODE_ASSIST
-  231, // Android KEYCODE_VOICE_ASSIST
 ]);
 
 function isEditableElement(el: Element | null): boolean {
@@ -82,7 +79,6 @@ function moveSpatialFocus(dir: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRig
 
     const primary = dir === 'ArrowLeft' || dir === 'ArrowRight' ? Math.abs(dx) : Math.abs(dy);
     const cross = dir === 'ArrowLeft' || dir === 'ArrowRight' ? Math.abs(dy) : Math.abs(dx);
-    // Penalizamos desviación transversal para que la cruceta salte de forma natural en rejillas
     const score = primary + cross * 2.35;
     if (score < bestScore) {
       bestScore = score;
@@ -101,23 +97,17 @@ function moveSpatialFocus(dir: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRig
 export function useTvRemoteNavigation() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // 1) Botón de micrófono / búsqueda por voz del mando a distancia de la TV
-      if (VOICE_REMOTE_KEYS.has(e.key) || VOICE_REMOTE_KEYS.has(e.code) || VOICE_KEYCODES.has(e.keyCode)) {
+      // ESTRICTAMENTE SOLO EN MODO TV
+      if (loadDisplayPrefs().layoutMode !== 'tv') return;
+
+      // 1) Botón dedicado de voz del mando Smart TV o tecla F2 (nunca letras ni números)
+      if (TV_REMOTE_VOICE_KEYS.has(e.key) || (!isEditableElement(document.activeElement) && e.key === 'F2')) {
         e.preventDefault();
         window.dispatchEvent(new Event(TV_VOICE_TRIGGER_EVENT));
         return;
       }
 
-      // Atajo 'm' o 'v' cuando NO se está escribiendo en un campo de texto (ideal para mandos Bluetooth/TV)
-      if (!isEditableElement(document.activeElement) && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (e.key === 'm' || e.key === 'M') {
-          e.preventDefault();
-          window.dispatchEvent(new Event(TV_VOICE_TRIGGER_EVENT));
-          return;
-        }
-      }
-
-      // 2) Cruceta direccional (↑ ↓ ← →) cuando no estamos moviendo el cursor dentro de un input de texto
+      // 2) Cruceta direccional del mando TV (↑ ↓ ← →) fuera de inputs de texto
       if (
         (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
         !isEditableElement(document.activeElement)

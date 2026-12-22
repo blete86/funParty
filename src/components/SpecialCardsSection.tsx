@@ -17,7 +17,7 @@ import { toast } from 'sonner';
 import { keys, useInvalidate } from '../hooks/queries';
 import { api } from '../lib/api';
 import type { Game, SpecialCard, SpecialCardMotif } from '../lib/types';
-import { alpha, cn, imageFileToDataUrl, norm } from '../lib/utils';
+import { alpha, cn, norm } from '../lib/utils';
 import { ResilientGameImg } from './ResilientGameImg';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -54,12 +54,81 @@ const CARD_COLORS = [
   '#10B981',
   '#F59E0B',
   '#8B5CF6',
-  '#18181B',
-  '#06B6D4',
   '#EC4899',
+  '#06B6D4',
   '#84CC16',
   '#F97316',
+  '#6366F1',
 ];
+
+/**
+ * Procesa la imagen subida de una carta recortando únicamente posibles márgenes transparentes sobrantes
+ * y manteniendo al 100 % su proporción real para que el recuadro se ajuste a la imagen sin recortes ni huecos vacíos.
+ */
+function processCardImageExactFit(file: File, maxDim = 460): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+
+      const tmp = document.createElement('canvas');
+      tmp.width = w;
+      tmp.height = h;
+      const tctx = tmp.getContext('2d')!;
+      tctx.drawImage(img, 0, 0, w, h);
+
+      // Detectar caja contenedora si es un PNG con bordes transparentes vacíos alrededor de la carta
+      let x0 = 0;
+      let y0 = 0;
+      let x1 = w - 1;
+      let y1 = h - 1;
+      try {
+        const data = tctx.getImageData(0, 0, w, h).data;
+        let minX = w, minY = h, maxX = -1, maxY = -1;
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const a = data[(y * w + x) * 4 + 3];
+            if (a > 16) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        if (maxX > minX + 10 && maxY > minY + 10) {
+          x0 = minX;
+          y0 = minY;
+          x1 = maxX;
+          y1 = maxY;
+        }
+      } catch {
+        // ignore
+      }
+
+      const cw = x1 - x0 + 1;
+      const ch = y1 - y0 + 1;
+      const out = document.createElement('canvas');
+      out.width = cw;
+      out.height = ch;
+      const octx = out.getContext('2d')!;
+      octx.drawImage(tmp, x0, y0, cw, ch, 0, 0, cw, ch);
+
+      // Usar WebP (o PNG) para conservar esquinas o JPEG ligero si es opaca
+      const outUrl = out.toDataURL('image/webp', 0.88);
+      resolve(outUrl.startsWith('data:image/webp') ? outUrl : out.toDataURL('image/png'));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('No se pudo leer la imagen de la carta'));
+    };
+    img.src = url;
+  });
+}
 
 function glyphForMotif(motif?: SpecialCardMotif): { symbol: string; corner: string } {
   switch (motif) {
@@ -112,6 +181,13 @@ function glyphForMotif(motif?: SpecialCardMotif): { symbol: string; corner: stri
   }
 }
 
+/**
+ * Miniatura de carta especial:
+ * - Si tiene imagen subida o URL (`card.image`), el recuadro envuelve EXACTAMENTE la imagen completa
+ *   con su proporción real (`w-auto h-auto` dentro de límites equilibrados), SIN recortar bordes (`object-cover` eliminado)
+ *   y SIN dejar espacios vacíos dentro del marco!
+ * - Si no tiene foto, muestra el naipe ilustrado vectorial.
+ */
 export function SpecialCardThumbnail({
   card,
   size = 'md',
@@ -122,25 +198,28 @@ export function SpecialCardThumbnail({
   const [imgFailed, setImgFailed] = useState(false);
   const c = card.color || '#8B5CF6';
   const isWild = card.motif === 'wild' || card.motif === 'wild4';
-  const dim = size === 'lg' ? 'h-32 w-24 rounded-2xl' : 'h-[86px] w-[62px] rounded-xl';
   const { symbol, corner } = glyphForMotif(card.motif);
 
   if (card.image && !imgFailed) {
     return (
-      <div
-        className={cn('relative shrink-0 overflow-hidden border-2 bg-surface-2 shadow-md select-none', dim)}
-        style={{ borderColor: alpha(c, 0.7) }}
-      >
+      <div className="inline-flex shrink-0 items-center justify-center select-none">
         <ResilientGameImg
           src={card.image}
           alt={card.name}
           onAllFailed={() => setImgFailed(true)}
-          className="h-full w-full object-cover"
+          style={{ borderColor: alpha(c, 0.72) }}
+          className={cn(
+            'block border-2 shadow-md',
+            size === 'lg'
+              ? 'max-h-34 w-auto max-w-[125px] rounded-2xl'
+              : 'max-h-[88px] w-auto max-w-[92px] rounded-xl',
+          )}
         />
       </div>
     );
   }
 
+  const dim = size === 'lg' ? 'h-32 w-24 rounded-2xl' : 'h-[86px] w-[62px] rounded-xl';
   return (
     <div
       className={cn(
@@ -275,12 +354,13 @@ export function SpecialCardsSection({
       ) : filtered.length === 0 ? (
         <p className="py-4 text-center text-xs text-zinc-500">Ninguna carta coincide con «{search}».</p>
       ) : (
-        <div className="space-y-2.5">
+        /* Rejilla en 2 columnas para aprovechar el espacio y consultar de un vistazo */
+        <div className="grid grid-cols-1 gap-2.5 min-[500px]:grid-cols-2">
           {filtered.map((card) => {
             const realIdx = cards.findIndex((x) => x.id === card.id);
             const isOpen = expandedIds.has(card.id);
             return (
-              <div key={card.id} className="card p-3 transition-colors">
+              <div key={card.id} className="card flex flex-col justify-between p-3 transition-colors">
                 <div className="flex items-start gap-3">
                   <button
                     type="button"
@@ -302,11 +382,11 @@ export function SpecialCardsSection({
 
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="font-extrabold text-zinc-100">{card.name}</p>
+                      <p className="text-sm leading-snug font-extrabold text-zinc-100">{card.name}</p>
                       {card.badge && (
                         <span
                           className="rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white"
-                          style={{ background: alpha(card.color || game.color, 0.78) }}
+                          style={{ background: alpha(card.color || '#8B5CF6', 0.82) }}
                         >
                           {card.badge}
                         </span>
@@ -315,7 +395,7 @@ export function SpecialCardsSection({
 
                     <p className="mt-1 text-xs leading-relaxed text-zinc-300">{card.short_effect}</p>
 
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
                       {card.detail_example ? (
                         <button
                           type="button"
@@ -337,7 +417,7 @@ export function SpecialCardsSection({
                       )}
 
                       {editable && !search.trim() && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0.5">
                           {cards.length > 1 && (
                             <>
                               <button
@@ -386,7 +466,7 @@ export function SpecialCardsSection({
                 </div>
 
                 {isOpen && card.detail_example && (
-                  <div className="mt-2.5 rounded-xl border border-line bg-surface-2/65 px-3 py-2.5 text-xs leading-relaxed text-zinc-300">
+                  <div className="mt-2.5 rounded-xl border border-line bg-surface-2/65 px-3 py-2 text-xs leading-relaxed text-zinc-300">
                     <span className="mr-1.5 inline-flex items-center gap-1 font-bold text-violet-400">
                       <Sparkles className="size-3" /> Detalle:
                     </span>
@@ -451,9 +531,9 @@ function SpecialCardEditorDialog({
     if (!file.type.startsWith('image/')) return toast.error('Arrastra o sube un archivo de imagen (.jpg, .png, .webp)');
     setBusy(true);
     try {
-      const dataUrl = await imageFileToDataUrl(file, 420, 0.84);
+      const dataUrl = await processCardImageExactFit(file, 460);
       setImage(dataUrl);
-      toast.success('Miniatura ajustada a la carta');
+      toast.success('Imagen de carta ajustada sin recortes ni márgenes vacíos');
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -510,7 +590,8 @@ function SpecialCardEditorDialog({
           <div className="min-w-0 flex-1 space-y-2">
             <p className="text-xs font-bold text-zinc-200">Miniatura de la carta</p>
             <p className="text-[11px] leading-snug text-zinc-400">
-              Pincha y arrastra una imagen aquí, súbela o pega una URL abajo. Se ajustará sola al formato de carta.
+              Pincha y arrastra tu imagen aquí o súbela: el recuadro se ajustará exactamente a tu foto sin recortarla ni
+              dejar huecos.
             </p>
             <div className="flex flex-wrap gap-1.5">
               <Button type="button" size="sm" variant="secondary" onClick={() => fileRef.current?.click()} disabled={busy}>

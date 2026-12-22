@@ -11,7 +11,7 @@ import { fetchBggDetails, isWorkerOutdatedForBgg, searchBggGames, searchOpenWebG
 import { ResilientGameImg } from './ResilientGameImg';
 import { useDisplayPrefs } from '../lib/displayPrefs';
 import type { Game } from '../lib/types';
-import { alpha, cn, gameRule, norm } from '../lib/utils';
+import { alpha, cn, ensureVibrantGameColor, gameRule, norm } from '../lib/utils';
 import { GameFormDialog } from './GameFormDialog';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -35,7 +35,7 @@ function GameCover({ game }: { game: Game }) {
             'flex h-36 w-full items-center justify-center rounded-2xl border-2 text-5xl',
             state === 'ok' && 'hidden',
           )}
-          style={{ background: alpha(game.color, 0.14), borderColor: alpha(game.color, 0.4) }}
+          style={{ background: alpha(ensureVibrantGameColor(game.color, game.name), 0.16), borderColor: alpha(ensureVibrantGameColor(game.color, game.name), 0.45) }}
           aria-hidden
         >
           {game.emoji}
@@ -47,7 +47,7 @@ function GameCover({ game }: { game: Game }) {
           alt={game.name}
           onLoadSuccess={() => setState('ok')}
           onAllFailed={() => setState('error')}
-          style={{ borderColor: alpha(game.color, 0.5) }}
+          style={{ borderColor: alpha(ensureVibrantGameColor(game.color, game.name), 0.55) }}
           className={cn(
             'block h-auto max-h-44 w-auto max-w-full rounded-2xl border-2 shadow-[0_8px_22px_-8px_rgba(0,0,0,0.5)] transition-opacity duration-200',
             state === 'ok' ? 'opacity-100' : 'h-0 opacity-0',
@@ -576,7 +576,7 @@ export function GamesManager() {
                     {g.category && (
                       <span
                         className="absolute top-2 left-2 max-w-[82%] truncate rounded-lg px-2 py-0.5 text-[10px] font-bold tracking-wide text-white shadow-sm backdrop-blur-md"
-                        style={{ background: alpha(g.color, 0.78) }}
+                        style={{ background: alpha(ensureVibrantGameColor(g.color, g.name), 0.82) }}
                       >
                         {g.category}
                       </span>

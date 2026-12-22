@@ -1,6 +1,7 @@
 import { Moon, Sun } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocation } from 'react-router-dom';
 import { useDisplayPrefs } from '../lib/displayPrefs';
 import { cn } from '../lib/utils';
 
@@ -9,12 +10,28 @@ interface WakeLockSentinelLike {
   released?: boolean;
 }
 
+/**
+ * Protección de pantalla encendida + Ahorro negro OLED:
+ * - Solo existe y actúa cuando se está jugando una partida activa (`matchActive === true` en ruta `/partida/...`).
+ * - Registra cualquier interacción real en fase de captura (`touchstart`, `touchmove`, `pointerdown`, `pointermove`,
+ *   `scroll`, `wheel`, `click`, `keydown`) con marca de tiempo exacta `lastActivityRef` para que jamás se ponga en negro
+ *   si se ha tocado o desplazado la pantalla recientemente (incluso dentro de modales con `stopPropagation`).
+ */
 export function WakeScreenToggle({ matchActive }: { matchActive: boolean }) {
   const prefs = useDisplayPrefs();
+  const location = useLocation();
+  const isPlayingActiveMatch = matchActive && location.pathname.startsWith('/partida/');
+
   const [enabled, setEnabled] = useState(() => prefs.wakeLockDefault);
   const [dimmed, setDimmed] = useState(false);
+
   const sentinelRef = useRef<WakeLockSentinelLike | null>(null);
-  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastActivityRef = useRef<number>(Date.now());
+  const dimmedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    dimmedRef.current = dimmed;
+  }, [dimmed]);
 
   const acquireWakeLock = useCallback(async () => {
     try {
@@ -38,61 +55,93 @@ export function WakeScreenToggle({ matchActive }: { matchActive: boolean }) {
     sentinelRef.current = null;
   }, []);
 
-  const resetIdleTimer = useCallback(() => {
-    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-    if (!enabled || !matchActive || prefs.oledDimSeconds <= 0) return;
-    idleTimerRef.current = setTimeout(() => {
-      setDimmed(true);
-    }, prefs.oledDimSeconds * 1000);
-  }, [enabled, matchActive, prefs.oledDimSeconds]);
-
+  // Adquirir o soltar WakeLock según estemos jugando una partida activa
   useEffect(() => {
-    if (enabled && matchActive) {
+    if (enabled && isPlayingActiveMatch) {
+      lastActivityRef.current = Date.now();
       void acquireWakeLock();
-      resetIdleTimer();
     } else {
       setDimmed(false);
-      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
       void releaseWakeLock();
     }
     return () => {
-      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+      setDimmed(false);
       void releaseWakeLock();
     };
-  }, [enabled, matchActive, acquireWakeLock, releaseWakeLock, resetIdleTimer]);
+  }, [enabled, isPlayingActiveMatch, acquireWakeLock, releaseWakeLock]);
 
+  // Detector preciso de actividad en fase de captura + comprobación periódica de tiempo real transcurrido
   useEffect(() => {
-    if (!enabled || !matchActive) return;
-    const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        void acquireWakeLock();
-        resetIdleTimer();
+    if (!enabled || !isPlayingActiveMatch) {
+      setDimmed(false);
+      return;
+    }
+
+    lastActivityRef.current = Date.now();
+
+    const markActive = () => {
+      if (!dimmedRef.current) {
+        lastActivityRef.current = Date.now();
       }
     };
-    const onActivity = () => {
-      if (!dimmed) resetIdleTimer();
-    };
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('pointerdown', onActivity, { passive: true });
-    window.addEventListener('keydown', onActivity);
-    return () => {
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('pointerdown', onActivity);
-      window.removeEventListener('keydown', onActivity);
-    };
-  }, [enabled, matchActive, dimmed, acquireWakeLock, resetIdleTimer]);
 
-  if (!matchActive) return null;
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        lastActivityRef.current = Date.now();
+        setDimmed(false);
+        void acquireWakeLock();
+      }
+    };
+
+    const events: (keyof WindowEventMap)[] = [
+      'pointerdown',
+      'pointermove',
+      'pointerup',
+      'touchstart',
+      'touchmove',
+      'touchend',
+      'wheel',
+      'scroll',
+      'click',
+      'keydown',
+    ];
+
+    for (const ev of events) {
+      window.addEventListener(ev, markActive, { capture: true, passive: true });
+    }
+    document.addEventListener('visibilitychange', onVis);
+
+    const checkInterval = setInterval(() => {
+      if (prefs.oledDimSeconds <= 0 || dimmedRef.current) return;
+      const idleMs = Date.now() - lastActivityRef.current;
+      if (idleMs >= prefs.oledDimSeconds * 1000) {
+        setDimmed(true);
+      }
+    }, 1000);
+
+    return () => {
+      clearInterval(checkInterval);
+      for (const ev of events) {
+        window.removeEventListener(ev, markActive, { capture: true });
+      }
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [enabled, isPlayingActiveMatch, prefs.oledDimSeconds, acquireWakeLock]);
+
+  if (!isPlayingActiveMatch) return null;
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setEnabled((v) => !v)}
+        onClick={() => {
+          lastActivityRef.current = Date.now();
+          setEnabled((v) => !v);
+        }}
         aria-pressed={enabled}
         title={
           enabled
-            ? `Pantalla activa encendida${prefs.oledDimSeconds > 0 ? ` (ahorro negro a los ${prefs.oledDimSeconds}s)` : ''}`
+            ? `Pantalla activa durante la partida${prefs.oledDimSeconds > 0 ? ` (pantalla negra tras ${prefs.oledDimSeconds}s sin tocar)` : ''}`
             : 'Activar pantalla siempre encendida durante la partida'
         }
         className={cn(
@@ -114,18 +163,24 @@ export function WakeScreenToggle({ matchActive }: { matchActive: boolean }) {
             onPointerDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
+              lastActivityRef.current = Date.now();
               setDimmed(false);
-              resetIdleTimer();
+            }}
+            onTouchStart={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              lastActivityRef.current = Date.now();
+              setDimmed(false);
             }}
             onKeyDown={(e) => {
               e.preventDefault();
+              lastActivityRef.current = Date.now();
               setDimmed(false);
-              resetIdleTimer();
             }}
             className="fixed inset-0 z-[120] flex cursor-pointer items-center justify-center bg-black select-none"
           >
             <p className="text-xs font-medium tracking-widest text-zinc-800 uppercase">
-              Toca para ver la partida
+              Toca para volver a la partida
             </p>
           </div>,
           document.body,

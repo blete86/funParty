@@ -1,4 +1,5 @@
 import type { GameDoc, SpecialCard, SpecialCardMotif } from '../engine/types';
+import { ensureVibrantGameColor } from '../lib/utils';
 import { int, str, strList } from './validate';
 
 const MODES = ['points', 'countdown', 'dice_matrix'] as const;
@@ -30,7 +31,8 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k);
   if (has('name')) g.name = str(body.name, 80) || g.name;
   if (has('emoji')) g.emoji = str(body.emoji, 16) || g.emoji;
-  if (has('color')) g.color = str(body.color, 9) || g.color;
+  if (has('color')) g.color = ensureVibrantGameColor(str(body.color, 9), g.name);
+  g.color = ensureVibrantGameColor(g.color, g.name);
   for (const k of ['category', 'description', 'manufacturer', 'objective', 'rules_url', 'duration_text'] as const)
     if (has(k)) g[k] = str(body[k], 2000);
   if (has('rules_pdf_url')) g.rules_pdf_url = str(body.rules_pdf_url, 2000);

@@ -87,3 +87,51 @@ export function imageFileToDataUrl(file: File, max = 1024, quality = 0.85): Prom
     img.src = url;
   });
 }
+
+
+const VIBRANT_FALLBACK_PALETTE = [
+  '#10B981', // Esmeralda vibrante
+  '#8B5CF6', // Violeta
+  '#F43F5E', // Rubí
+  '#F59E0B', // Ámbar
+  '#06B6D4', // Cian
+  '#EC4899', // Rosa
+  '#3B82F6', // Azul eléctrico
+  '#F97316', // Naranja
+  '#84CC16', // Lima
+  '#D946EF', // Fucsia
+];
+
+/**
+ * Garantiza que el color principal de una ficha de juego sea SIEMPRE vivo y legible sobre fondos oscuros y claros.
+ * Si una IA o importación puso negro/gris muy oscuro (ej. "#18181B" o "#000000") o blanco puro ("#FFFFFF"),
+ * lo sustituye automáticamente por un acento vibrante determinista acorde al nombre del juego.
+ */
+export function ensureVibrantGameColor(hex: string | undefined | null, seedName = ''): string {
+  const clean = String(hex ?? '').trim();
+  const m = clean.match(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/);
+  if (m) {
+    const raw = m[1].length === 3 ? m[1].split('').map((c) => c + c).join('') : m[1];
+    const r = parseInt(raw.slice(0, 2), 16) / 255;
+    const g = parseInt(raw.slice(2, 4), 16) / 255;
+    const b = parseInt(raw.slice(4, 6), 16) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+
+    // Rechazar colores demasiado oscuros (l < 0.28, invisibles en tema oscuro como #18181B),
+    // demasiado blancos (l > 0.84, rompen texto blanco del botón Jugar) o grises apagados (s < 0.22)
+    if (l >= 0.28 && l <= 0.82 && s >= 0.22) {
+      return `#${raw.toUpperCase()}`;
+    }
+  }
+
+  let hash = 0;
+  const key = seedName || 'funparty';
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return VIBRANT_FALLBACK_PALETTE[hash % VIBRANT_FALLBACK_PALETTE.length];
+}

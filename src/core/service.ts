@@ -16,6 +16,7 @@ import {
 } from '../engine/scoring';
 import type { GameDoc, MatchDoc, PlayerDoc } from '../engine/types';
 import { DEFAULT_AVATAR, PLAYER_COLORS } from '../lib/constants';
+import { ensureVibrantGameColor } from '../lib/utils';
 import { HttpError, notFound } from './errors';
 import { applyGameFields, blankGame, sortGames } from './games';
 import { buildMatch, type SeatInput } from './matches';
@@ -96,6 +97,13 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
           }
         });
         repo.setSetting('__migrated_special_cards_v1', '1');
+      }
+      // Reparar automáticamente cualquier ficha importada cuyo color fuese negro/gris oscuro (ej. #18181B en JUNGO)
+      for (const g of repo.all<GameDoc>('games')) {
+        const fixedColor = ensureVibrantGameColor(g.color, g.name);
+        if (fixedColor !== g.color) {
+          repo.put('games', { ...g, color: fixedColor });
+        }
       }
       return false;
     },
