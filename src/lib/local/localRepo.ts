@@ -116,11 +116,12 @@ export class LocalRepo implements Repo {
     const raw = this.getSetting(TOMBSTONES_SETTING_KEY);
     if (!raw) return emptyTombstones();
     try {
-      const parsed = JSON.parse(raw) as Partial<TombstonesMap>;
+      const parsedOnce = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const parsed = (typeof parsedOnce === 'string' ? JSON.parse(parsedOnce) : parsedOnce) as Partial<TombstonesMap>;
       return {
-        games: parsed.games ?? {},
-        players: parsed.players ?? {},
-        matches: parsed.matches ?? {},
+        games: parsed?.games ?? {},
+        players: parsed?.players ?? {},
+        matches: parsed?.matches ?? {},
       };
     } catch {
       return emptyTombstones();
@@ -160,14 +161,24 @@ export class LocalRepo implements Repo {
     return v ? (JSON.parse(v) as T) : null;
   }
 
-  put<T extends { id: string; created_at?: string; updated_at?: string }>(table: Collection, doc: T) {
-    const stamped: T = this.suppressNotify
-      ? doc
-      : { ...doc, updated_at: doc.updated_at && !this.data[table].has(doc.id) ? doc.updated_at : new Date().toISOString() };
+  /**
+   * Guarda un documento en memoria e IndexedDB.
+   * Si `opts.preserveTimestamp` es true (migraciones internas de arranque), NO altera `updated_at` ni dispara auto-sync,
+   * evitando que un dispositivo recién abierto machaque ediciones reales hechas antes en otro dispositivo!
+   */
+  put<T extends { id: string; created_at?: string; updated_at?: string }>(
+    table: Collection,
+    doc: T,
+    opts?: { preserveTimestamp?: boolean },
+  ) {
+    const preserve = Boolean(this.suppressNotify || opts?.preserveTimestamp);
+    const stamped: T = preserve
+      ? { ...doc, updated_at: doc.updated_at ?? '2025-01-01T00:00:00.000Z' }
+      : { ...doc, updated_at: new Date().toISOString() };
     const v = JSON.stringify(stamped);
     this.data[table].set(stamped.id, v);
     this.write(table, stamped.id, v);
-    if (!this.suppressNotify) {
+    if (!preserve) {
       this.clearTombstone(table, stamped.id);
       notifyRepoMutated();
     }
@@ -190,11 +201,11 @@ export class LocalRepo implements Repo {
     return v === undefined ? null : (JSON.parse(v) as string | null);
   }
 
-  setSetting(key: string, value: string | null) {
+  setSetting(key: string, value: string | null, opts?: { silent?: boolean }) {
     const v = JSON.stringify(value);
     this.data.settings.set(key, v);
     this.write('settings', key, v);
-    if (!this.suppressNotify && key !== TOMBSTONES_SETTING_KEY) {
+    if (!this.suppressNotify && !opts?.silent && key !== TOMBSTONES_SETTING_KEY) {
       notifyRepoMutated();
     }
   }
@@ -244,11 +255,11 @@ export class LocalRepo implements Repo {
         for (const k of [...this.data[s].keys()]) this.write(s, k, null);
         this.data[s].clear();
       }
-      for (const g of backup.games) this.put('games', g);
-      for (const p of backup.players ?? []) this.put('players', p);
-      for (const m of backup.matches ?? []) this.put('matches', m);
+      for (const g of backup.games) this.put('games', g, { preserveTimestamp: true });
+      for (const p of backup.players ?? []) this.put('players', p, { preserveTimestamp: true });
+      for (const m of backup.matches ?? []) this.put('matches', m, { preserveTimestamp: true });
       for (const [k, v] of Object.entries(backup.settings ?? {})) {
-        if (k !== TOMBSTONES_SETTING_KEY) this.setSetting(k, v ?? null);
+        if (k !== TOMBSTONES_SETTING_KEY) this.setSetting(k, v ?? null, { silent: true });
       }
       if (backup.tombstones) {
         this.setTombstones({

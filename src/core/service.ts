@@ -63,11 +63,13 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
 
   return {
     seedIfEmpty() {
+      const epochIso = '2025-01-01T00:00:00.000Z';
       const existingGames = repo.all<GameDoc>('games');
       if (!existingGames.length) {
-        const epochIso = '2025-01-01T00:00:00.000Z';
         repo.transaction(() =>
-          seedGames().forEach((g) => repo.put('games', { ...g, updated_at: g.updated_at ?? epochIso })),
+          seedGames().forEach((g) =>
+            repo.put('games', { ...g, updated_at: g.updated_at ?? epochIso }, { preserveTimestamp: true }),
+          ),
         );
         return true;
       }
@@ -75,14 +77,18 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
       const existingCubilete = repo.get<GameDoc>('games', 'cubilete');
       const officialDados = seedGames().find((s) => s.id === 'cubilete');
       if (officialDados && existingCubilete && (!migrationDone || existingCubilete.mode !== 'dice_matrix')) {
-        repo.put('games', {
-          ...officialDados,
-          hidden: existingCubilete.hidden,
-          images: existingCubilete.images?.length ? existingCubilete.images : officialDados.images,
-          image_url: existingCubilete.image_url ?? officialDados.image_url,
-          updated_at: new Date().toISOString(),
-        });
-        repo.setSetting('__migrated_dados_matrix_v1', '1');
+        repo.put(
+          'games',
+          {
+            ...officialDados,
+            hidden: existingCubilete.hidden,
+            images: existingCubilete.images?.length ? existingCubilete.images : officialDados.images,
+            image_url: existingCubilete.image_url ?? officialDados.image_url,
+            updated_at: existingCubilete.updated_at ?? epochIso,
+          },
+          { preserveTimestamp: true },
+        );
+        repo.setSetting('__migrated_dados_matrix_v1', '1', { silent: true });
       }
       const migrationCardsDone = repo.getSetting('__migrated_special_cards_v1');
       if (!migrationCardsDone) {
@@ -92,27 +98,35 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
             if (!sg.special_cards?.length) continue;
             const cur = repo.get<GameDoc>('games', sg.id);
             if (cur && (!cur.special_cards || cur.special_cards.length === 0)) {
-              repo.put('games', { ...cur, special_cards: sg.special_cards });
+              repo.put(
+                'games',
+                { ...cur, special_cards: sg.special_cards, updated_at: cur.updated_at ?? epochIso },
+                { preserveTimestamp: true },
+              );
             }
           }
         });
-        repo.setSetting('__migrated_special_cards_v1', '1');
+        repo.setSetting('__migrated_special_cards_v1', '1', { silent: true });
       }
-      // Reparar automáticamente cualquier ficha importada cuyo color fuese negro/gris oscuro (ej. #18181B en JUNGO)
+      // Reparar colores oscuros sin alterar la fecha de edición del usuario (preserveTimestamp: true)
       for (const g of repo.all<GameDoc>('games')) {
         const fixedColor = ensureVibrantGameColor(g.color, g.name);
         if (fixedColor !== g.color) {
-          repo.put('games', { ...g, color: fixedColor });
+          repo.put('games', { ...g, color: fixedColor, updated_at: g.updated_at ?? epochIso }, { preserveTimestamp: true });
         }
       }
-      // Limpiar automáticamente cualquier imagen data:image/ que quedara truncada a 1000 caracteres en versiones previas
+      // Limpiar data:image truncados sin pisar updated_at
       for (const g of repo.all<GameDoc>('games')) {
         const isTruncatedDataUrl = (u: string | null | undefined) =>
           Boolean(u && u.startsWith('data:image/') && u.length === 1000);
         if ((g.images ?? []).some(isTruncatedDataUrl) || isTruncatedDataUrl(g.image_url)) {
           const validImgs = (g.images ?? []).filter((u) => !isTruncatedDataUrl(u));
           const validCover = isTruncatedDataUrl(g.image_url) ? (validImgs[0] ?? null) : g.image_url;
-          repo.put('games', { ...g, images: validImgs, image_url: validCover });
+          repo.put(
+            'games',
+            { ...g, images: validImgs, image_url: validCover, updated_at: g.updated_at ?? epochIso },
+            { preserveTimestamp: true },
+          );
         }
       }
       return false;

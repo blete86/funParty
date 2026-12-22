@@ -7,6 +7,7 @@ import App from './App';
 import { ConfirmProvider } from './components/ui/Confirm';
 import './index.css';
 import { applyAppearanceToDom } from './lib/themes';
+import { VOICE_CONFIG_EVENT } from './lib/voiceConfig';
 
 applyAppearanceToDom();
 import { setApi } from './lib/api';
@@ -41,7 +42,10 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 const local = await createLocalApi();
 setApi(local);
 setBackup(local.backup);
-initAutomaticCloudSync(() => queryClient.invalidateQueries());
+initAutomaticCloudSync(async () => {
+  window.dispatchEvent(new Event(VOICE_CONFIG_EVENT));
+  await queryClient.resetQueries();
+});
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

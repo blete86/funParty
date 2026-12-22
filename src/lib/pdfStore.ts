@@ -480,3 +480,91 @@ export async function searchOfficialRulebookPdfs(
   });
   return found.slice(0, 6);
 }
+
+
+export interface SyncedGamePdfItem {
+  gameId: string;
+  fileName: string;
+  mimeType: string;
+  originalBytes: number;
+  storedBytes: number;
+  savedAt: string;
+  base64: string;
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToBlob(b64: string, mime = 'application/pdf'): Blob {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+/** Exporta los reglamentos PDF locales (ya comprimidos) para sincronizarlos entre PC y Móvil dentro del límite de 24 MB de Cloudflare KV. */
+export async function exportSyncablePdfsBundle(maxTotalBytes = 13 * 1024 * 1024): Promise<SyncedGamePdfItem[]> {
+  try {
+    const metas = await listAllLocalPdfsMeta();
+    // Ordenar del más ligero/reciente para caber siempre dentro del presupuesto de Cloudflare KV
+    metas.sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
+    const out: SyncedGamePdfItem[] = [];
+    let used = 0;
+
+    for (const m of metas) {
+      if (m.storedBytes <= 0 || m.storedBytes > 9 * 1024 * 1024) continue;
+      if (used + m.storedBytes > maxTotalBytes) continue;
+      const full = await getLocalGamePdf(m.gameId);
+      if (!full?.blob) continue;
+      const ab = await full.blob.arrayBuffer();
+      used += ab.byteLength;
+      out.push({
+        gameId: full.gameId,
+        fileName: full.fileName,
+        mimeType: full.mimeType || 'application/pdf',
+        originalBytes: full.originalBytes,
+        storedBytes: ab.byteLength,
+        savedAt: full.savedAt,
+        base64: uint8ToBase64(new Uint8Array(ab)),
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export async function importSyncablePdfsBundle(items: SyncedGamePdfItem[] | undefined, forceOverwrite = false): Promise<number> {
+  if (!Array.isArray(items) || !items.length) return 0;
+  let imported = 0;
+  for (const item of items) {
+    if (!item?.gameId || !item?.base64) continue;
+    try {
+      const existing = await getLocalGamePdf(item.gameId);
+      const locTs = existing?.savedAt ? Date.parse(existing.savedAt) || 0 : 0;
+      const remTs = item.savedAt ? Date.parse(item.savedAt) || 0 : 0;
+      if (existing && !forceOverwrite && locTs >= remTs) continue;
+
+      const blob = base64ToBlob(item.base64, item.mimeType || 'application/pdf');
+      await saveLocalGamePdf({
+        gameId: item.gameId,
+        fileName: item.fileName || 'reglamento.pdf',
+        mimeType: item.mimeType || 'application/pdf',
+        originalBytes: item.originalBytes || blob.size,
+        storedBytes: blob.size,
+        savedAt: item.savedAt || new Date().toISOString(),
+        blob,
+      });
+      imported++;
+    } catch {
+      // ignore single pdf error
+    }
+  }
+  return imported;
+}

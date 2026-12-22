@@ -7,7 +7,7 @@ export interface Repo {
   put<T extends { id: string; created_at?: string }>(table: Collection, doc: T): void;
   delete(table: Collection, id: string): boolean;
   getSetting(key: string): string | null;
-  setSetting(key: string, value: string | null): void;
+  setSetting(key: string, value: string | null, opts?: { silent?: boolean }): void;
   deleteSetting(key: string): void;
   transaction<T>(fn: () => T): T;
 }

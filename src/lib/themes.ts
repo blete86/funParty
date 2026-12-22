@@ -600,6 +600,7 @@ export interface BrandAppearanceState {
   colorScheme: ColorSchemeMode;
   syncThemeWithLogo: boolean;
   customColors: CustomNovaColors;
+  updatedAt?: string;
 }
 
 const STORAGE_KEY = 'funparty.appearance.v3';
@@ -633,6 +634,7 @@ export function loadAppearance(): BrandAppearanceState {
       colorScheme,
       syncThemeWithLogo: p.syncThemeWithLogo !== false,
       customColors: { ...DEFAULT_CUSTOM_COLORS, ...(p.customColors ?? {}) },
+      ...(typeof p.updatedAt === 'string' ? { updatedAt: p.updatedAt } : {}),
     };
   } catch {
     return { ...DEFAULT_APPEARANCE };
@@ -757,6 +759,7 @@ export function saveAppearance(patch: Partial<BrandAppearanceState>): BrandAppea
     ...cur,
     ...patch,
     customColors: patch.customColors ? { ...cur.customColors, ...patch.customColors } : cur.customColors,
+    updatedAt: patch.updatedAt ?? new Date().toISOString(),
   };
 
   if (patch.logoId && next.syncThemeWithLogo && !patch.themeId && cur.themeId !== 'nova-custom') {
@@ -792,4 +795,21 @@ export function useAppearance(): BrandAppearanceState {
     };
   }, []);
   return st;
+}
+
+
+export function exportAppearanceForSync(): BrandAppearanceState {
+  return loadAppearance();
+}
+
+export function importAppearanceFromSync(remote?: Partial<BrandAppearanceState> | null, forceOverwrite = false) {
+  if (!remote || typeof remote !== 'object') return;
+  const local = loadAppearance();
+  const locTs = local.updatedAt ? Date.parse(local.updatedAt) || 0 : 0;
+  const remTs = remote.updatedAt ? Date.parse(remote.updatedAt) || 0 : 0;
+  if (!forceOverwrite && locTs > remTs) return;
+  saveAppearance({
+    ...remote,
+    updatedAt: remote.updatedAt ?? local.updatedAt ?? new Date().toISOString(),
+  });
 }

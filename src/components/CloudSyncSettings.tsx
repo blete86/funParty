@@ -27,6 +27,7 @@ import {
   type SyncMode,
 } from '../lib/cloudSync';
 import { cn } from '../lib/utils';
+import { VOICE_CONFIG_EVENT } from '../lib/voiceConfig';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/Confirm';
 
@@ -109,7 +110,10 @@ export function CloudSyncSettings() {
     setBusyMode(mode);
     setStatusMsg(null);
     try {
-      const msg = await runEncryptedCloudSync(mode, creds, () => qc.invalidateQueries());
+      const msg = await runEncryptedCloudSync(mode, creds, async () => {
+        window.dispatchEvent(new Event(VOICE_CONFIG_EVENT));
+        await qc.resetQueries();
+      });
       setStatusMsg({ ok: true, text: msg });
       toast.success(msg);
     } catch (e) {

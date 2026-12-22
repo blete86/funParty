@@ -1,17 +1,22 @@
 /**
  * Motor Criptográfico Zero-Knowledge (Web Crypto API: PBKDF2-SHA256 + AES-256-GCM)
- * y Sincronización Bidireccional Inteligente PC ↔ Móvil sobre Cloudflare Worker + KV (FUNPARTY_KV).
+ * y Sincronización Integral PC ↔ Móvil sobre Cloudflare Worker + KV (FUNPARTY_KV).
  *
- * Doble Cerradura:
- *  - Cerradura 1 (Borde Cloudflare): Cabecera X-Sync-Token validada en tiempo constante contra SYNC_SECRET.
- *  - Cerradura 2 (Dispositivo Local): PBKDF2-SHA256 (250.000 iteraciones) + AES-256-GCM con salt (16B) e IV (12B) aleatorios.
- *    Tu Contraseña Maestra jamás sale de tu navegador y Cloudflare KV solo almacena texto cifrado indescifrable.
+ * Sincroniza TODO el ecosistema de la app:
+ *  - Catálogo completo de Juegos: carátulas/portadas (`image_url`), galerías de fotos (`images`, tanto URLs como fotos Base64 subidas),
+ *    cartas y componentes especiales (`special_cards` con sus miniaturas personalizadas), normas, puntuación y enlaces PDF.
+ *  - Archivos PDF locales comprimidos (`pdfs`), para que los reglamentos subidos en el PC estén también en el móvil.
+ *  - Jugadores, Partidas en curso e historial, Comandos de voz personalizados, Apariencia (Tema/Colores/Logo) y Claves Multi-IA.
  */
-import type { GameDoc, MatchDoc, PlayerDoc, Round } from '../engine/types';
+import seedGamesRaw from '../core/seed-games.json';
 import { settleStatus } from '../engine/scoring';
+import type { GameDoc, MatchDoc, PlayerDoc, Round, SpecialCard } from '../engine/types';
 import { exportAiVaultBundle, importAiVaultBundle } from './ai';
+import { logDiag } from './diagnostics';
 import { getBackup } from './local/backup';
 import { onLocalRepoMutated, type TombstonesMap, type VaultDatabaseSnapshot } from './local/localRepo';
+import { exportSyncablePdfsBundle, importSyncablePdfsBundle, type SyncedGamePdfItem } from './pdfStore';
+import { exportAppearanceForSync, importAppearanceFromSync, type BrandAppearanceState } from './themes';
 import { getCleanWorkerBaseUrl, setStoredWorkerBaseUrl } from './workerUrl';
 
 export const FUNPARTY_WORKER_SNIPPET = '/**\n * Fun Party — Cloudflare Worker Dedicado v1.5:\n *   1. Bóveda Cifrada Zero-Knowledge PC ↔ Móvil en Cloudflare KV (PBKDF2 + AES-256-GCM):\n *      - Binding KV requerido en Settings → Bindings: FUNPARTY_KV\n *      - Variable Secreta requerida en Settings → Variables and Secrets: SYNC_SECRET\n *   2. Puente CORS universal de lectura (GET) para BoardGameGeek (`api.geekdo.com`, `boardgamegeek.com`),\n *      tiendas de juegos (Zacatrus, Devir, Asmodee, Meeplay...) y POST seguro para IA (NVIDIA NIM, Groq).\n */\n\nconst VAULT_PRIMARY_KEY = "fun_party_vault_v1";\nconst VAULT_BACKUP_KEY = "fun_party_vault_v1_prev";\n\nconst ALLOWED_POST_AI_HOSTS = new Set([\n  "integrate.api.nvidia.com",\n  "api.groq.com",\n]);\n\nconst BROWSER_UA =\n  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";\n\nfunction buildCorsHeaders(request, env) {\n  const configuredOrigin = env && env.ALLOWED_ORIGIN ? String(env.ALLOWED_ORIGIN).trim() : "*";\n  const allowOrigin = configuredOrigin || "*";\n  const reqHeaders =\n    request.headers.get("Access-Control-Request-Headers") ||\n    "Authorization, Content-Type, Accept, X-Sync-Token, X-Requested-With";\n\n  const headers = new Headers();\n  headers.set("Access-Control-Allow-Origin", allowOrigin);\n  headers.set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS");\n  headers.set("Access-Control-Allow-Headers", reqHeaders);\n  headers.set("Access-Control-Max-Age", "86400");\n  if (allowOrigin !== "*") {\n    headers.set("Vary", "Origin");\n  }\n  return headers;\n}\n\nfunction jsonResponse(obj, status = 200, corsHeaders = undefined) {\n  const headers = new Headers(corsHeaders);\n  headers.set("Content-Type", "application/json; charset=utf-8");\n  return new Response(JSON.stringify(obj), { status, headers });\n}\n\nfunction timingSafeEqualStr(a, b) {\n  if (typeof a !== "string" || typeof b !== "string") return false;\n  const enc = new TextEncoder();\n  const aBytes = enc.encode(a);\n  const bBytes = enc.encode(b);\n  if (aBytes.length !== bBytes.length || aBytes.length === 0) return false;\n  let diff = 0;\n  for (let i = 0; i < aBytes.length; i += 1) diff |= aBytes[i] ^ bBytes[i];\n  return diff === 0;\n}\n\nfunction getVaultKv(env) {\n  return env && env.FUNPARTY_KV ? env.FUNPARTY_KV : null;\n}\n\nasync function handleEncryptedVault(request, reqUrl, env, corsHeaders) {\n  const kv = getVaultKv(env);\n  if (!kv) {\n    return jsonResponse(\n      { ok: false, code: "KV_NOT_BOUND", error: "Falta vincular el KV Namespace FUNPARTY_KV en Bindings." },\n      500,\n      corsHeaders,\n    );\n  }\n  if (!env.SYNC_SECRET || String(env.SYNC_SECRET).trim().length < 6) {\n    return jsonResponse(\n      { ok: false, code: "SECRET_NOT_SET", error: "Falta configurar el secreto SYNC_SECRET." },\n      500,\n      corsHeaders,\n    );\n  }\n  const clientToken = (request.headers.get("X-Sync-Token") || reqUrl.searchParams.get("_sync_token") || "").trim();\n  if (!timingSafeEqualStr(clientToken, String(env.SYNC_SECRET).trim())) {\n    return jsonResponse({ ok: false, code: "INVALID_TOKEN", error: "SYNC_SECRET incorrecto." }, 401, corsHeaders);\n  }\n  const targetKey = reqUrl.searchParams.get("backup") === "1" ? VAULT_BACKUP_KEY : VAULT_PRIMARY_KEY;\n\n  if (request.method === "GET") {\n    const rawEnvelope = await kv.get(targetKey);\n    if (!rawEnvelope) return jsonResponse({ ok: true, empty: true, envelope: null }, 200, corsHeaders);\n    try {\n      return jsonResponse({ ok: true, empty: false, envelope: JSON.parse(rawEnvelope) }, 200, corsHeaders);\n    } catch {\n      return jsonResponse({ ok: false, error: "Paquete KV corrupto." }, 500, corsHeaders);\n    }\n  }\n\n  if (request.method === "PUT" || request.method === "POST") {\n    const bodyText = await request.text();\n    if (!bodyText || bodyText.length > 24 * 1024 * 1024) {\n      return jsonResponse({ ok: false, error: "Tamaño inválido (máx. 24 MB)." }, 413, corsHeaders);\n    }\n    let parsed;\n    try {\n      parsed = JSON.parse(bodyText);\n    } catch {\n      return jsonResponse({ ok: false, error: "JSON inválido." }, 400, corsHeaders);\n    }\n    if (!parsed || parsed.alg !== "AES-256-GCM" || !parsed.ct || !parsed.iv || !parsed.salt) {\n      return jsonResponse({ ok: false, error: "Solo se admiten bloques AES-256-GCM." }, 400, corsHeaders);\n    }\n    const existing = await kv.get(VAULT_PRIMARY_KEY);\n    if (existing) await kv.put(VAULT_BACKUP_KEY, existing);\n    const savedAt = new Date().toISOString();\n    await kv.put(VAULT_PRIMARY_KEY, JSON.stringify({ ...parsed, serverSavedAt: savedAt }));\n    return jsonResponse({ ok: true, savedAt, hadPreviousBackup: Boolean(existing) }, 200, corsHeaders);\n  }\n\n  if (request.method === "DELETE") {\n    await kv.delete(VAULT_PRIMARY_KEY);\n    if (reqUrl.searchParams.get("all") === "1") await kv.delete(VAULT_BACKUP_KEY);\n    return jsonResponse({ ok: true, deleted: true }, 200, corsHeaders);\n  }\n\n  return jsonResponse({ ok: false, error: "Método HTTP no soportado." }, 405, corsHeaders);\n}\n\nexport default {\n  async fetch(request, env) {\n    const corsHeaders = buildCorsHeaders(request, env);\n    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });\n\n    if (env && env.ALLOWED_ORIGIN && String(env.ALLOWED_ORIGIN).trim() !== "*") {\n      const origin = request.headers.get("Origin");\n      if (origin && origin !== String(env.ALLOWED_ORIGIN).trim()) {\n        return jsonResponse({ ok: false, error: "Origen bloqueado por ALLOWED_ORIGIN" }, 403, corsHeaders);\n      }\n    }\n\n    const reqUrl = new URL(request.url);\n    if (reqUrl.searchParams.get("ping") === "1") {\n      const kv = getVaultKv(env);\n      return jsonResponse(\n        {\n          ok: true,\n          service: "fun-party-worker-vault-v1.5",\n          bggProxyReady: true,\n          kvBound: Boolean(kv),\n          secretConfigured: Boolean(env && env.SYNC_SECRET && String(env.SYNC_SECRET).trim().length >= 6),\n          timestamp: new Date().toISOString(),\n        },\n        200,\n        corsHeaders,\n      );\n    }\n\n    if (reqUrl.searchParams.get("vault") === "1" || reqUrl.pathname.endsWith("/vault")) {\n      return handleEncryptedVault(request, reqUrl, env, corsHeaders);\n    }\n\n    const target = reqUrl.searchParams.get("url") || "";\n    if (!/^https?:\\/\\//i.test(target)) {\n      return jsonResponse({ ok: false, error: "Falta parámetro url válido." }, 400, corsHeaders);\n    }\n\n    let targetUrlObj;\n    try {\n      targetUrlObj = new URL(target);\n    } catch {\n      return jsonResponse({ ok: false, error: "URL inválida." }, 400, corsHeaders);\n    }\n    const hostname = targetUrlObj.hostname.toLowerCase();\n\n    if (request.method === "POST" && !ALLOWED_POST_AI_HOSTS.has(hostname)) {\n      return jsonResponse({ ok: false, error: "Host POST no autorizado." }, 403, corsHeaders);\n    }\n    if (/^(localhost|127\\.|10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[01])\\.|0\\.)/.test(hostname)) {\n      return jsonResponse({ ok: false, error: "Host local no permitido." }, 403, corsHeaders);\n    }\n\n    const isAi = ALLOWED_POST_AI_HOSTS.has(hostname);\n    const upstreamHeaders = new Headers();\n    const authHeader = request.headers.get("Authorization");\n    if (authHeader && isAi) upstreamHeaders.set("Authorization", authHeader);\n\n    const accept = request.headers.get("Accept");\n    upstreamHeaders.set("Accept", accept || "application/json, text/html, */*");\n    upstreamHeaders.set("Accept-Language", "es-ES,es;q=0.95,en;q=0.8");\n    upstreamHeaders.set("User-Agent", BROWSER_UA);\n\n    if (!isAi) {\n      const refOrigin = hostname.includes("geekdo.com") ? "https://boardgamegeek.com" : targetUrlObj.origin;\n      upstreamHeaders.set("Referer", refOrigin + "/");\n      if (hostname.includes("geekdo.com") || hostname.includes("boardgamegeek.com")) {\n        upstreamHeaders.set("Origin", "https://boardgamegeek.com");\n      }\n    }\n\n    const contentType = request.headers.get("Content-Type");\n    if (contentType && request.method === "POST") upstreamHeaders.set("Content-Type", contentType);\n\n    const forwardMethod = request.method === "POST" ? "POST" : "GET";\n    try {\n      const upstream = await fetch(target, {\n        method: forwardMethod,\n        headers: upstreamHeaders,\n        ...(forwardMethod === "POST" ? { body: await request.text() } : {}),\n        redirect: "follow",\n      });\n      const headers = new Headers(upstream.headers);\n      corsHeaders.forEach((v, k) => headers.set(k, v));\n      headers.set("Access-Control-Expose-Headers", "*");\n      headers.delete("Set-Cookie");\n      return new Response(upstream.body, { status: upstream.status, headers });\n    } catch (err) {\n      return jsonResponse({ ok: false, error: String(err && err.message ? err.message : err) }, 502, corsHeaders);\n    }\n  },\n};\n';
@@ -52,7 +57,10 @@ export interface CloudSyncStatus {
 
 export interface VaultPayload extends VaultDatabaseSnapshot {
   schema: 'fun-party-vault-v1';
+  settingsUpdatedAt?: string;
   apis?: ReturnType<typeof exportAiVaultBundle>;
+  appearance?: BrandAppearanceState;
+  pdfs?: SyncedGamePdfItem[];
 }
 
 interface EncryptedEnvelope {
@@ -66,6 +74,10 @@ interface EncryptedEnvelope {
   clientUpdatedAt: string;
   serverSavedAt?: string;
 }
+
+const SEED_BY_ID = new Map<string, GameDoc>(
+  (seedGamesRaw as unknown as GameDoc[]).map((g) => [g.id, g]),
+);
 
 let sessionMasterPass = '';
 let syncingNow = false;
@@ -290,13 +302,100 @@ export async function decryptVaultEnvelope(envelope: EncryptedEnvelope, masterPa
   return JSON.parse(new TextDecoder().decode(plainBuffer)) as VaultPayload;
 }
 
-// ------------------------------------------------------------ Fusión Inteligente Bidireccional (Smart Merge)
+// ------------------------------------------------------------ Fusión Inteligente Bidireccional (Smart Merge v2)
 function docTs(doc: { updated_at?: string; finished_at?: string | null; created_at?: string } | undefined | null): number {
   if (!doc) return 0;
   const raw = doc.updated_at || doc.finished_at || doc.created_at;
   if (!raw) return 1;
   const t = Date.parse(raw);
   return Number.isNaN(t) ? 1 : t;
+}
+
+function normGameKey(name: string): string {
+  return (name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .trim();
+}
+
+/**
+ * Detecta si un juego del catálogo sigue exactamente con los datos por defecto de fábrica (`seed-games.json`),
+ * es decir, que el usuario NO ha personalizado en ese dispositivo sus carátulas, fotos, cartas ni PDF.
+ * Esto evita que un móvil recién actualizado (donde una migración de arranque tocó el registro por defecto)
+ * machaque las carátulas, portadas y cartas personalizadas que el usuario trabajó en el PC!
+ */
+function hasUserCustomizationsOverSeed(g: GameDoc): boolean {
+  const seed = SEED_BY_ID.get(g.id);
+  if (!seed) return true; // Juego creado/importado por el usuario
+
+  if ((g.image_url ?? null) !== (seed.image_url ?? null)) return true;
+  if (JSON.stringify(g.images ?? []) !== JSON.stringify(seed.images ?? [])) return true;
+  if (Boolean(g.rules_pdf_url?.trim()) || Boolean(g.rules_pdf_text?.trim()) || Boolean(g.local_pdf_name)) return true;
+  if (JSON.stringify(g.special_cards ?? []) !== JSON.stringify(seed.special_cards ?? [])) return true;
+  if (g.description !== seed.description || g.objective !== seed.objective) return true;
+  if (JSON.stringify(g.rules ?? []) !== JSON.stringify(seed.rules ?? [])) return true;
+  if (JSON.stringify(g.setup ?? []) !== JSON.stringify(seed.setup ?? [])) return true;
+  if (g.hidden !== seed.hidden) return true;
+  return false;
+}
+
+function mergeSpecialCardsSmart(newerCards?: SpecialCard[], olderCards?: SpecialCard[]): SpecialCard[] {
+  const nList = Array.isArray(newerCards) ? newerCards : [];
+  const oList = Array.isArray(olderCards) ? olderCards : [];
+  if (!nList.length) return oList;
+  if (!oList.length) return nList;
+
+  const olderById = new Map(oList.map((c) => [c.id, c]));
+  return nList.map((nc) => {
+    if (nc.image) return nc;
+    const prev = olderById.get(nc.id);
+    if (prev?.image) return { ...nc, image: prev.image };
+    return nc;
+  });
+}
+
+function mergeTwoGameDocs(l: GameDoc, r: GameDoc): GameDoc {
+  const lCustom = hasUserCustomizationsOverSeed(l);
+  const rCustom = hasUserCustomizationsOverSeed(r);
+
+  let newer: GameDoc;
+  let older: GameDoc;
+  if (rCustom && !lCustom) {
+    newer = r;
+    older = l;
+  } else if (lCustom && !rCustom) {
+    newer = l;
+    older = r;
+  } else {
+    const lTs = docTs(l);
+    const rTs = docTs(r);
+    newer = rTs >= lTs ? r : l;
+    older = rTs >= lTs ? l : r;
+  }
+
+  const authoritativeImages =
+    Array.isArray(newer.images) && (newer.images.length > 0 || !older.images?.length || hasUserCustomizationsOverSeed(newer))
+      ? newer.images
+      : (older.images ?? []);
+
+  const authoritativeCover =
+    newer.image_url !== undefined && (newer.image_url !== null || authoritativeImages.length === 0)
+      ? newer.image_url
+      : (older.image_url ?? authoritativeImages[0] ?? null);
+
+  return {
+    ...older,
+    ...newer,
+    images: authoritativeImages,
+    image_url: authoritativeCover,
+    special_cards: mergeSpecialCardsSmart(newer.special_cards, older.special_cards),
+    rules_pdf_url: newer.rules_pdf_url || older.rules_pdf_url || '',
+    rules_pdf_text: newer.rules_pdf_text || older.rules_pdf_text || '',
+    local_pdf_name: newer.local_pdf_name ?? older.local_pdf_name ?? null,
+    updated_at: new Date(Math.max(docTs(l), docTs(r), Date.now())).toISOString(),
+  };
 }
 
 function mergeTombMaps(a: Record<string, number> = {}, b: Record<string, number> = {}): Record<string, number> {
@@ -310,15 +409,12 @@ function mergeTombMaps(a: Record<string, number> = {}, b: Record<string, number>
 function mergeMatchesDocs(loc: MatchDoc, rem: MatchDoc): MatchDoc {
   const locT = docTs(loc);
   const remT = docTs(rem);
-  // Fusionar rondas por id preservando orden y cambios más recientes; si un dispositivo añadió más rondas en la misma partida se conservan
-  const newer = remT > locT ? rem : loc;
-  const older = remT > locT ? loc : rem;
+  const newer = remT >= locT ? rem : loc;
+  const older = remT >= locT ? loc : rem;
 
   const newerRoundIds = new Set(newer.rounds.map((r) => r.id));
   const extraOlderRounds: Round[] = older.rounds.filter((r) => !newerRoundIds.has(r.id));
 
-  // Si ambos tienen exactamente la misma base y solo uno editó/borró rondas recientemente, respetamos la lista de `newer`,
-  // salvo que `older` tuviera rondas nuevas añadidas concurrentemente con IDs distintos cuando ambos estaban activos.
   const mergedRounds =
     newer.status === 'active' && older.status === 'active' && extraOlderRounds.length > 0 && locT === remT
       ? [...newer.rounds, ...extraOlderRounds]
@@ -335,7 +431,7 @@ function mergeMatchesDocs(loc: MatchDoc, rem: MatchDoc): MatchDoc {
 
 export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap: VaultPayload): {
   merged: VaultPayload;
-  summary: { games: number; players: number; matches: number };
+  summary: { games: number; players: number; matches: number; pdfs: number };
 } {
   const tombs: TombstonesMap = {
     games: mergeTombMaps(localSnap.tombstones?.games, remoteSnap.tombstones?.games),
@@ -364,29 +460,37 @@ export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap:
       if (l && !r) out.push(l);
       else if (!l && r) out.push(r);
       else if (l && r) {
-        out.push(customMerge ? customMerge(l, r) : docTs(r) > docTs(l) ? r : l);
+        out.push(customMerge ? customMerge(l, r) : docTs(r) >= docTs(l) ? r : l);
       }
     }
     return out;
   };
 
-  const games = mergeCollection<GameDoc>(localSnap.games, remoteSnap.games, tombs.games, (l, r) => {
-    const lTs = docTs(l);
-    const rTs = docTs(r);
-    const newer = rTs > lTs ? r : l;
-    const older = rTs > lTs ? l : r;
-    // Respetar estrictamente el array `images` e `image_url` de la versión más reciente
-    // para que las imágenes borradas o reordenadas NO vuelvan a aparecer tras sincronizar.
-    const authoritativeImages = Array.isArray(newer.images) ? newer.images : (older.images ?? []);
-    return {
-      ...older,
-      ...newer,
-      images: authoritativeImages,
-      image_url: newer.image_url !== undefined ? newer.image_url : (authoritativeImages[0] ?? null),
-    };
-  });
+  const rawGames = mergeCollection<GameDoc>(localSnap.games, remoteSnap.games, tombs.games, mergeTwoGameDocs);
 
-  // Evitar colisión de nombres duplicados de jugadores creados por separado en PC y móvil
+  // Deduplicar posibles juegos personalizados creados por separado con el mismo nombre exacto en PC y en Móvil (ej. "JUNGO" con dos UUIDs distintos)
+  const gamesByNorm = new Map<string, GameDoc>();
+  const finalGames: GameDoc[] = [];
+  for (const g of rawGames) {
+    if (SEED_BY_ID.has(g.id)) {
+      finalGames.push(g);
+      continue;
+    }
+    const k = normGameKey(g.name);
+    if (!k) {
+      finalGames.push(g);
+      continue;
+    }
+    const prev = gamesByNorm.get(k);
+    if (!prev) {
+      gamesByNorm.set(k, g);
+    } else {
+      const combined = mergeTwoGameDocs(prev, g);
+      gamesByNorm.set(k, combined);
+    }
+  }
+  finalGames.push(...gamesByNorm.values());
+
   const rawPlayers = mergeCollection<PlayerDoc>(localSnap.players, remoteSnap.players, tombs.players);
   const byNormName = new Map<string, PlayerDoc>();
   for (const p of rawPlayers) {
@@ -403,12 +507,29 @@ export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap:
     mergeMatchesDocs,
   );
 
-  const mergedSettings: Record<string, string | null> = {
-    ...(remoteSnap.settings ?? {}),
-    ...(localSnap.settings ?? {}),
-  };
+  const remExportTs = remoteSnap.exported_at ? Date.parse(remoteSnap.exported_at) || 0 : 0;
+  const locExportTs = localSnap.exported_at ? Date.parse(localSnap.exported_at) || 0 : 0;
+  const mergedSettings: Record<string, string | null> =
+    remExportTs >= locExportTs
+      ? { ...(localSnap.settings ?? {}), ...(remoteSnap.settings ?? {}) }
+      : { ...(remoteSnap.settings ?? {}), ...(localSnap.settings ?? {}) };
 
-  // Fusionar claves API sin perder ninguna de ningún dispositivo
+  const pdfMap = new Map<string, SyncedGamePdfItem>();
+  for (const p of [...(localSnap.pdfs ?? []), ...(remoteSnap.pdfs ?? [])]) {
+    if (!p?.gameId || !p?.base64) continue;
+    const prev = pdfMap.get(p.gameId);
+    const pTs = p.savedAt ? Date.parse(p.savedAt) || 0 : 0;
+    const prevTs = prev?.savedAt ? Date.parse(prev.savedAt) || 0 : 0;
+    if (!prev || pTs >= prevTs) pdfMap.set(p.gameId, p);
+  }
+  const mergedPdfs = [...pdfMap.values()];
+
+  const locApp = localSnap.appearance;
+  const remApp = remoteSnap.appearance;
+  const locAppTs = locApp?.updatedAt ? Date.parse(locApp.updatedAt) || 0 : 0;
+  const remAppTs = remApp?.updatedAt ? Date.parse(remApp.updatedAt) || 0 : 0;
+  const mergedAppearance = remApp && remAppTs >= locAppTs ? remApp : (locApp ?? remApp);
+
   const mergedProviders = {
     ...(remoteSnap.apis?.providers ?? {}),
     ...(localSnap.apis?.providers ?? {}),
@@ -417,9 +538,9 @@ export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap:
     localSnap.apis || remoteSnap.apis
       ? {
           preferred:
-            localSnap.apis?.preferred && localSnap.apis.preferred !== 'auto'
-              ? localSnap.apis.preferred
-              : remoteSnap.apis?.preferred ?? 'auto',
+            remExportTs >= locExportTs && remoteSnap.apis?.preferred
+              ? remoteSnap.apis.preferred
+              : (localSnap.apis?.preferred ?? remoteSnap.apis?.preferred ?? 'auto'),
           providers: mergedProviders,
         }
       : undefined;
@@ -430,38 +551,50 @@ export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap:
       app: 'fun-party',
       version: 2,
       exported_at: new Date().toISOString(),
-      games,
+      games: finalGames,
       players,
       matches,
       settings: mergedSettings,
       tombstones: tombs,
       apis: mergedApis,
+      appearance: mergedAppearance,
+      pdfs: mergedPdfs,
     },
     summary: {
-      games: games.length,
+      games: finalGames.length,
       players: players.length,
       matches: matches.length,
+      pdfs: mergedPdfs.length,
     },
   };
 }
 
-function buildLocalVaultPayload(includeApis: boolean): VaultPayload {
+async function buildLocalVaultPayload(includeApis: boolean): Promise<VaultPayload> {
   const backup = getBackup();
   if (!backup) throw new Error('El almacenamiento IndexedDB no está disponible.');
   const snap = backup.export();
+  const pdfs = await exportSyncablePdfsBundle();
   return {
     schema: 'fun-party-vault-v1',
     ...snap,
+    appearance: exportAppearanceForSync(),
+    pdfs,
     ...(includeApis ? { apis: exportAiVaultBundle() } : {}),
   };
 }
 
-async function applyVaultPayloadToLocal(payload: VaultPayload, includeApis: boolean, overwriteApis = false) {
+async function applyVaultPayloadToLocal(payload: VaultPayload, includeApis: boolean, forceOverwrite = false) {
   const backup = getBackup();
   if (!backup) throw new Error('El almacenamiento IndexedDB no está disponible.');
   await backup.import(payload);
+  if (payload.pdfs?.length) {
+    await importSyncablePdfsBundle(payload.pdfs, forceOverwrite);
+  }
+  if (payload.appearance) {
+    importAppearanceFromSync(payload.appearance, forceOverwrite);
+  }
   if (includeApis && payload.apis) {
-    importAiVaultBundle(payload.apis, { overwriteExisting: overwriteApis });
+    importAiVaultBundle(payload.apis, { overwriteExisting: forceOverwrite });
   }
 }
 
@@ -475,7 +608,7 @@ export async function diagnoseCloudVault(override?: Partial<CloudCredentials>): 
     throw new Error('Introduce primero la URL de tu Cloudflare Worker (ej. https://fun-party-sync.tuusuario.workers.dev).');
   }
 
-  let pingData: { ok?: boolean; kvBound?: boolean; secretConfigured?: boolean };
+  let pingData: { ok?: boolean; service?: string; bggProxyReady?: boolean; kvBound?: boolean; secretConfigured?: boolean };
   try {
     const pingResp = await fetch(`${workerBaseUrl}?ping=1`, { cache: 'no-store' });
     pingData = await pingResp.json();
@@ -499,24 +632,55 @@ export async function diagnoseCloudVault(override?: Partial<CloudCredentials>): 
   const vaultResp = await fetch(`${workerBaseUrl}?vault=1`, {
     method: 'GET',
     headers: { 'X-Sync-Token': syncToken, Accept: 'application/json' },
-    cache: 'no-store',
+    cache: 'no-store' as RequestCache,
   });
   const vaultData = (await vaultResp.json()) as { ok?: boolean; empty?: boolean; error?: string; envelope?: EncryptedEnvelope };
   if (vaultResp.status === 401 || !vaultData.ok) {
     throw new Error(vaultData?.error || 'Cerradura 1 rechazada: SYNC_SECRET incorrecto.');
   }
 
+  const proxyWarn = pingData.bggProxyReady
+    ? ''
+    : ' ⚠️ AVISO: Tu Worker tiene código antiguo v1.1; actualízalo con «Copiar código» para BGG.';
+
   if (vaultData.empty) {
-    return '✅ Conexión y Cerradura 1 verificadas al 100 %. La bóveda FUNPARTY_KV está limpia y lista para tu primera sincronización.';
+    return `✅ Conexión y Cerradura 1 verificadas al 100 %. La bóveda FUNPARTY_KV está limpia y lista para sincronizar.${proxyWarn}`;
   }
 
   const savedDate = vaultData.envelope?.serverSavedAt
     ? new Date(vaultData.envelope.serverSavedAt).toLocaleString('es-ES')
     : 'reciente';
-  return `✅ Bóveda FUNPARTY_KV conectada y autenticada. Contiene una copia cifrada (${savedDate}).`;
+  const sizeKb = vaultData.envelope?.ct ? Math.round((vaultData.envelope.ct.length * 0.75) / 1024) : 0;
+  return `✅ Bóveda FUNPARTY_KV conectada (${savedDate} · ~${sizeKb} KB cifrados).${proxyWarn}`;
 }
 
 export type SyncMode = 'merge' | 'push' | 'pull' | 'restore-prev';
+
+async function putEncryptedWithSizeFallback(
+  workerBaseUrl: string,
+  syncToken: string,
+  payload: VaultPayload,
+  masterPass: string,
+): Promise<void> {
+  let encrypted = await encryptVaultPayload(payload, masterPass);
+  let bodyJson = JSON.stringify(encrypted);
+
+  if (bodyJson.length > 23_500_000 && payload.pdfs?.length) {
+    logDiag('warn', 'sync', 'payload-trim-pdfs', 'Paquete supera 23.5 MB; enviando fichas, portadas y cartas sin binarios PDF pesados');
+    encrypted = await encryptVaultPayload({ ...payload, pdfs: [] }, masterPass);
+    bodyJson = JSON.stringify(encrypted);
+  }
+
+  const putResp = await fetch(`${workerBaseUrl}?vault=1`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-Sync-Token': syncToken },
+    body: bodyJson,
+  });
+  const putData = (await putResp.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+  if (!putResp.ok || !putData?.ok) {
+    throw new Error(putData?.error || `Error HTTP ${putResp.status} subiendo la bóveda cifrada a Cloudflare KV.`);
+  }
+}
 
 export async function runEncryptedCloudSync(
   mode: SyncMode = 'merge',
@@ -539,25 +703,18 @@ export async function runEncryptedCloudSync(
 
   syncingNow = true;
   emitSyncState();
+  const t0 = performance.now();
 
   try {
     const endpoint =
       mode === 'restore-prev' ? `${workerBaseUrl}?vault=1&backup=1` : `${workerBaseUrl}?vault=1`;
 
     if (mode === 'push') {
-      const localSnap = buildLocalVaultPayload(includeApis);
-      const encrypted = await encryptVaultPayload(localSnap, masterPass);
-      const putResp = await fetch(`${workerBaseUrl}?vault=1`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-Sync-Token': syncToken },
-        body: JSON.stringify(encrypted),
-      });
-      const putData = (await putResp.json()) as { ok?: boolean; error?: string };
-      if (!putResp.ok || !putData.ok) {
-        throw new Error(putData?.error || 'Error subiendo la bóveda cifrada a Cloudflare KV.');
-      }
+      const localSnap = await buildLocalVaultPayload(includeApis);
+      await putEncryptedWithSizeFallback(workerBaseUrl, syncToken, localSnap, masterPass);
       localStorage.setItem(SYNC_KEYS.LAST_SYNC, new Date().toISOString());
-      return `⬆️ Subida cifrada completada (${localSnap.players.length} jugadores · ${localSnap.matches.length} partidas · ${localSnap.games.length} juegos).`;
+      logDiag('info', 'sync', 'push:ok', `Subida forzada completada (${localSnap.games.length} juegos)`, undefined, performance.now() - t0);
+      return `⬆️ Subida cifrada completada (${localSnap.games.length} juegos con portadas/cartas · ${localSnap.players.length} jugadores · ${localSnap.matches.length} partidas).`;
     }
 
     const getResp = await fetch(endpoint, {
@@ -583,19 +740,10 @@ export async function runEncryptedCloudSync(
           : 'ℹ️ La bóveda en la nube está vacía. Pulsa Sincronizar o Subir desde tu primer dispositivo.';
       }
 
-      const localSnap = buildLocalVaultPayload(includeApis);
-      const encrypted = await encryptVaultPayload(localSnap, masterPass);
-      const initPut = await fetch(`${workerBaseUrl}?vault=1`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-Sync-Token': syncToken },
-        body: JSON.stringify(encrypted),
-      });
-      const initData = (await initPut.json()) as { ok?: boolean; error?: string };
-      if (!initPut.ok || !initData.ok) {
-        throw new Error(initData?.error || 'Error creando la primera bóveda en Cloudflare KV.');
-      }
+      const localSnap = await buildLocalVaultPayload(includeApis);
+      await putEncryptedWithSizeFallback(workerBaseUrl, syncToken, localSnap, masterPass);
       localStorage.setItem(SYNC_KEYS.LAST_SYNC, new Date().toISOString());
-      return `🔒 Primera bóveda cifrada creada (${localSnap.players.length} jugadores · ${localSnap.matches.length} partidas). Ya puedes sincronizar tu otro dispositivo.`;
+      return `🔒 Primera bóveda cifrada creada (${localSnap.games.length} juegos · ${localSnap.players.length} jugadores · ${localSnap.matches.length} partidas).`;
     }
 
     const remoteSnap = await decryptVaultEnvelope(getData.envelope, masterPass);
@@ -604,38 +752,41 @@ export async function runEncryptedCloudSync(
       await applyVaultPayloadToLocal(remoteSnap, includeApis, true);
       await onRefreshQueries?.();
       localStorage.setItem(SYNC_KEYS.LAST_SYNC, new Date().toISOString());
+      logDiag('info', 'sync', `${mode}:ok`, `Descarga completa aplicada (${remoteSnap.games.length} juegos)`, undefined, performance.now() - t0);
       return mode === 'restore-prev'
-        ? `⏪ Copia previa de KV restaurada (${remoteSnap.players.length} jugadores · ${remoteSnap.matches.length} partidas).`
-        : `⬇️ Bóveda descargada desde la nube (${remoteSnap.players.length} jugadores · ${remoteSnap.matches.length} partidas).`;
+        ? `⏪ Copia previa restaurada (${remoteSnap.games.length} juegos · ${remoteSnap.players.length} jugadores · ${remoteSnap.matches.length} partidas).`
+        : `⬇️ Todo descargado desde la nube (${remoteSnap.games.length} juegos con portadas/cartas · ${remoteSnap.players.length} jugadores · ${remoteSnap.matches.length} partidas).`;
     }
 
     // Modo 'merge': fusión bidireccional inteligente + subida re-cifrada
-    const localSnap = buildLocalVaultPayload(includeApis);
+    const localSnap = await buildLocalVaultPayload(includeApis);
     const { merged, summary } = smartMergeFunPartySnapshots(localSnap, remoteSnap);
 
     await applyVaultPayloadToLocal(merged, includeApis, false);
     await onRefreshQueries?.();
 
-    const reEncrypted = await encryptVaultPayload(merged, masterPass);
-    const pushResp = await fetch(`${workerBaseUrl}?vault=1`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'X-Sync-Token': syncToken },
-      body: JSON.stringify(reEncrypted),
-    });
-    const pushData = (await pushResp.json()) as { ok?: boolean; error?: string };
-    if (!pushResp.ok || !pushData.ok) {
-      throw new Error(pushData?.error || 'Fusionado en local, pero falló la actualización en Cloudflare KV.');
-    }
+    await putEncryptedWithSizeFallback(workerBaseUrl, syncToken, merged, masterPass);
 
     localStorage.setItem(SYNC_KEYS.LAST_SYNC, new Date().toISOString());
-    return `☁️ Sincronizado PC ↔ Móvil (${summary.players} jugadores · ${summary.matches} partidas · ${summary.games} juegos).`;
+    logDiag(
+      'info',
+      'sync',
+      'merge:ok',
+      `Sincronización completa: ${summary.games} juegos, ${summary.players} jugadores, ${summary.matches} partidas, ${summary.pdfs} PDFs`,
+      summary,
+      performance.now() - t0,
+    );
+    return `☁️ Todo sincronizado (${summary.games} juegos con portadas/cartas · ${summary.players} jugadores · ${summary.matches} partidas${summary.pdfs ? ` · ${summary.pdfs} PDFs` : ''}).`;
+  } catch (err) {
+    logDiag('error', 'sync', `${mode}:error`, (err as Error).message);
+    throw err;
   } finally {
     syncingNow = false;
     emitSyncState();
   }
 }
 
-// ------------------------------------------------------------ Ciclo de vida Auto-Sync (al abrir, al volver a la pestaña y tras cambios en IndexedDB)
+// ------------------------------------------------------------ Ciclo de vida Auto-Sync
 let autoSyncInstalled = false;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let lastAutoSyncTs = 0;
@@ -649,7 +800,7 @@ export function initAutomaticCloudSync(onSyncedRefresh: () => Promise<unknown> |
     if (!st.ready || !st.autoSync) return;
     if (debounceTimer) clearTimeout(debounceTimer);
     const elapsed = Date.now() - lastAutoSyncTs;
-    const waitMs = elapsed < 25_000 ? 25_000 - elapsed : 4_500;
+    const waitMs = elapsed < 12_000 ? 12_000 - elapsed : 3_000;
     debounceTimer = setTimeout(async () => {
       const now = getCloudSyncStatus();
       if (!now.ready || !now.autoSync || syncingNow) return;
@@ -677,11 +828,11 @@ export function initAutomaticCloudSync(onSyncedRefresh: () => Promise<unknown> |
     }
   };
 
-  setTimeout(() => void tryPullMergeOnWake(45_000), 1500);
+  setTimeout(() => void tryPullMergeOnWake(15_000), 1200);
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      void tryPullMergeOnWake(120_000);
+      void tryPullMergeOnWake(30_000);
     }
   });
 }

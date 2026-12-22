@@ -10,6 +10,7 @@ import { saveAppearance, useAppearance } from '../lib/themes';
 import { useTvRemoteNavigation } from '../lib/tvRemote';
 import { cn } from '../lib/utils';
 import { APP_VERSION } from '../lib/version';
+import { VOICE_CONFIG_EVENT } from '../lib/voiceConfig';
 import { BrandLogo } from './BrandLogo';
 import { VoiceButton } from './VoiceButton';
 
@@ -55,7 +56,10 @@ export function CloudSyncButton({ compact = true }: { compact?: boolean }) {
     }
     if (cloud.syncing) return;
     try {
-      const msg = await runEncryptedCloudSync('merge', undefined, () => qc.invalidateQueries());
+      const msg = await runEncryptedCloudSync('merge', undefined, async () => {
+        window.dispatchEvent(new Event(VOICE_CONFIG_EVENT));
+        await qc.resetQueries();
+      });
       toast.success(msg);
     } catch (e) {
       toast.error((e as Error).message);
