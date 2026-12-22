@@ -7,7 +7,8 @@ import { keys, useGames, useInvalidate, useMatches } from '../hooks/queries';
 import { useAiAvailability, useDeviceAiGeneration } from '../hooks/useAi';
 import { AI_PROVIDERS } from '../lib/ai';
 import { api } from '../lib/api';
-import { fetchBggDetails, searchBggGames, type BggGameDetails, type BggSearchHit } from '../lib/bgg';
+import { fetchBggDetails, searchBggGames, searchOpenWebGameImages, type BggGameDetails, type BggSearchHit } from '../lib/bgg';
+import { ResilientGameImg } from './ResilientGameImg';
 import { useDisplayPrefs } from '../lib/displayPrefs';
 import type { Game } from '../lib/types';
 import { alpha, cn, gameRule, norm } from '../lib/utils';
@@ -41,13 +42,11 @@ function GameCover({ game }: { game: Game }) {
         </div>
       )}
       {game.image_url && state !== 'error' && (
-        <img
+        <ResilientGameImg
           src={game.image_url}
           alt={game.name}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onLoad={() => setState('ok')}
-          onError={() => setState('error')}
+          onLoadSuccess={() => setState('ok')}
+          onAllFailed={() => setState('error')}
           style={{ borderColor: alpha(game.color, 0.5) }}
           className={cn(
             'block h-auto max-h-44 w-auto max-w-full rounded-2xl border-2 shadow-[0_8px_22px_-8px_rgba(0,0,0,0.5)] transition-opacity duration-200',
@@ -80,23 +79,27 @@ function AddGameDialog({ open, onClose }: { open: boolean; onClose: () => void }
   async function inspectCandidate(hit: BggSearchHit) {
     setBusy(true);
     try {
-      const det = await fetchBggDetails(hit.id);
-      if (det) {
-        setPreview(det);
-      } else {
-        setPreview({
-          id: hit.id,
-          name: hit.name,
-          year: hit.year ?? null,
-          description: hit.description ?? '',
-          manufacturer: hit.manufacturer ?? '',
-          minPlayers: hit.minPlayers ?? 2,
-          maxPlayers: hit.maxPlayers ?? 8,
-          durationText: hit.durationText ?? '25 min',
-          imageUrl: hit.thumbnail ?? null,
-          images: hit.images?.length ? hit.images : hit.thumbnail ? [hit.thumbnail] : [],
-        });
-      }
+      const det = await fetchBggDetails(hit.id, hit.name);
+      const baseImgs = Array.from(
+        new Set([
+          ...(hit.thumbnail ? [hit.thumbnail] : []),
+          ...(hit.images ?? []),
+          ...(det?.images ?? []),
+        ]),
+      );
+      const finalImgs = baseImgs.length > 0 ? baseImgs : await searchOpenWebGameImages(hit.name);
+      setPreview({
+        id: det?.id ?? hit.id,
+        name: det?.name && !det.name.startsWith('Juego #') ? det.name : hit.name,
+        year: det?.year ?? hit.year ?? null,
+        description: det?.description || hit.description || '',
+        manufacturer: det?.manufacturer || hit.manufacturer || '',
+        minPlayers: det?.minPlayers ?? hit.minPlayers ?? 2,
+        maxPlayers: det?.maxPlayers ?? hit.maxPlayers ?? 8,
+        durationText: det?.durationText || hit.durationText || '25 min',
+        imageUrl: det?.imageUrl ?? hit.thumbnail ?? finalImgs[0] ?? null,
+        images: finalImgs,
+      });
     } finally {
       setBusy(false);
     }
@@ -116,19 +119,20 @@ function AddGameDialog({ open, onClose }: { open: boolean; onClose: () => void }
       } else if (hits.length > 1) {
         setCandidates(hits);
       } else {
-        // Si no está en BGG, mostramos una tarjeta previa limpia con el nombre escrito para que confirmes añadirlo con IA
+        // Incluso si no aparece ficha previa, buscamos imágenes reales por nombre antes de mostrar la vista previa
+        const fallbackImgs = await searchOpenWebGameImages(q);
         setCandidates([]);
         setPreview({
           id: 0,
           name: q,
           year: null,
-          description: 'No se encontró ficha previa en BoardGameGeek. Al confirmar, la IA generará sus normas, preparación y puntuación en español.',
+          description: 'Al confirmar, la IA generará sus normas, preparación y puntuación en español.',
           manufacturer: '',
           minPlayers: 2,
           maxPlayers: 8,
           durationText: '25 min',
-          imageUrl: null,
-          images: [],
+          imageUrl: fallbackImgs[0] ?? null,
+          images: fallbackImgs,
         });
       }
     } finally {
@@ -142,7 +146,7 @@ function AddGameDialog({ open, onClose }: { open: boolean; onClose: () => void }
       const realImages = det.images.length ? det.images : det.imageUrl ? [det.imageUrl] : [];
       const g = await api.games.create({
         name: det.name,
-        bgg_id: det.id > 0 ? det.id : null,
+        bgg_id: det.id > 0 && det.id < 10_000_000 ? det.id : null,
         manufacturer: det.manufacturer,
         description: det.description,
         duration_text: det.durationText || '25 min',
@@ -150,7 +154,7 @@ function AddGameDialog({ open, onClose }: { open: boolean; onClose: () => void }
         max_players: det.maxPlayers || 8,
         image_url: det.imageUrl ?? realImages[0] ?? null,
         images: realImages,
-        rules_url: det.id > 0 ? `https://boardgamegeek.com/boardgame/${det.id}` : '',
+        rules_url: det.id > 0 && det.id < 10_000_000 ? `https://boardgamegeek.com/boardgame/${det.id}` : '',
       });
       await invalidate(keys.games);
       if (ai.available) {
@@ -193,11 +197,11 @@ function AddGameDialog({ open, onClose }: { open: boolean; onClose: () => void }
             <div className="rounded-2xl border border-line bg-surface p-3.5">
               <div className="flex gap-3.5">
                 {preview.imageUrl ? (
-                  <img
+                  <ResilientGameImg
                     src={preview.imageUrl}
                     alt={preview.name}
-                    referrerPolicy="no-referrer"
-                    className="h-28 w-24 shrink-0 rounded-xl bg-black/40 object-contain p-1"
+                    loading="eager"
+                    className="h-28 w-24 shrink-0 rounded-xl border border-line object-contain"
                   />
                 ) : (
                   <div className="flex h-28 w-24 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-4xl">
@@ -232,12 +236,10 @@ function AddGameDialog({ open, onClose }: { open: boolean; onClose: () => void }
                   </p>
                   <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
                     {preview.images.slice(0, 8).map((img) => (
-                      <img
+                      <ResilientGameImg
                         key={img}
                         src={img}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="size-14 shrink-0 rounded-lg border border-line bg-black/40 object-contain p-0.5"
+                        className="size-14 shrink-0 rounded-lg border border-line object-cover"
                       />
                     ))}
                   </div>
@@ -273,11 +275,9 @@ function AddGameDialog({ open, onClose }: { open: boolean; onClose: () => void }
                   className="flex w-full items-center gap-3 rounded-2xl border border-line bg-surface p-2.5 text-left transition-colors hover:bg-surface-2"
                 >
                   {hit.thumbnail ? (
-                    <img
+                    <ResilientGameImg
                       src={hit.thumbnail}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      className="size-14 shrink-0 rounded-xl bg-black/40 object-contain p-0.5"
+                      className="size-14 shrink-0 rounded-xl border border-line object-cover"
                     />
                   ) : (
                     <div className="flex size-14 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-2xl">

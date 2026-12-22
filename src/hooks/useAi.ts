@@ -11,7 +11,8 @@ import {
   type MultiAiStore,
 } from '../lib/ai';
 import { api } from '../lib/api';
-import { fetchBggDetails, searchBggGames } from '../lib/bgg';
+import { fetchBggDetails, searchBggGames, searchOpenWebGameImages } from '../lib/bgg';
+import { logDiag } from '../lib/diagnostics';
 import type { Game } from '../lib/types';
 import { WORKER_URL_EVENT } from '../lib/workerUrl';
 import { keys } from './queries';
@@ -95,19 +96,41 @@ export function useDeviceAiGeneration() {
         const latestBefore = await api.games.get(game.id);
         let extraBgg: Partial<Game> = {};
         if (!latestBefore.images?.length) {
-          const bggId = latestBefore.bgg_id ?? (await searchBggGames(game.name))[0]?.id ?? null;
+          logDiag('info', 'ai', 'auto-cover:start', `Buscando imágenes automáticas para ficha IA «${game.name}»`);
+          const hits = latestBefore.bgg_id ? [] : await searchBggGames(game.name);
+          const bggId = latestBefore.bgg_id ?? (hits[0]?.id && hits[0].id < 10_000_000 ? hits[0].id : null);
+          let imgs: string[] = hits[0]?.images?.length ? hits[0].images : hits[0]?.thumbnail ? [hits[0].thumbnail] : [];
+          let cover: string | null = hits[0]?.thumbnail ?? imgs[0] ?? null;
+          let man = '';
+          let dur = '';
+
           if (bggId) {
-            const det = await fetchBggDetails(bggId);
+            const det = await fetchBggDetails(bggId, game.name);
             if (det?.images?.length) {
-              extraBgg = {
-                bgg_id: bggId,
-                image_url: det.imageUrl ?? det.images[0],
-                images: det.images,
-                ...(latestBefore.manufacturer ? {} : { manufacturer: det.manufacturer }),
-                ...(latestBefore.duration_text ? {} : { duration_text: det.durationText }),
-              };
+              imgs = Array.from(new Set([...det.images, ...imgs]));
+              cover = det.imageUrl ?? imgs[0] ?? cover;
+              man = det.manufacturer;
+              dur = det.durationText;
             }
           }
+          if (!imgs.length) {
+            imgs = await searchOpenWebGameImages(game.name);
+            cover = imgs[0] ?? null;
+          }
+          if (imgs.length) {
+            extraBgg = {
+              ...(bggId ? { bgg_id: bggId } : {}),
+              image_url: cover ?? imgs[0],
+              images: imgs,
+              ...(latestBefore.manufacturer || !man ? {} : { manufacturer: man }),
+              ...(latestBefore.duration_text || !dur ? {} : { duration_text: dur }),
+            };
+          }
+          logDiag('info', 'ai', 'auto-cover:done', `Imágenes automáticas para «${game.name}»: ${imgs.length}`, {
+            gameName: game.name,
+            bggId,
+            imagesCount: imgs.length,
+          });
         }
         const { sheet, usedProvider } = await generateGameSheetSmart(game.name, gameContext({ ...latestBefore, ...extraBgg }));
         await api.games.update(game.id, {

@@ -22,6 +22,7 @@ import { toast } from 'sonner';
 import { CloudSyncButton, GlobalQuickControls, useIsWideShell } from '../components/AppShell';
 import { GameFormDialog } from '../components/GameFormDialog';
 import { GameIcon } from '../components/GameIcon';
+import { ResilientGameImg } from '../components/ResilientGameImg';
 import { ImagesDialog } from '../components/ImagesDialog';
 import { Dialog } from '../components/ui/Dialog';
 import { keys, useGame, useInvalidate } from '../hooks/queries';
@@ -270,15 +271,9 @@ export default function GameDetail() {
                   className="shrink-0 snap-start transition-transform active:scale-95"
                 >
                   {/* Imagen directa sin mini marco, redondeada y con borde acorde al estilo de la app */}
-                  <img
+                  <ResilientGameImg
                     src={src}
                     alt={`${game.name} ${i + 1}`}
-                    referrerPolicy="no-referrer"
-                    loading="lazy"
-                    onError={(e) => {
-                      const btn = e.currentTarget.closest('button');
-                      if (btn) btn.style.display = 'none';
-                    }}
                     style={{ borderColor: alpha(game.color, 0.45) }}
                     className={cn(
                       'block w-auto rounded-2xl border-2 shadow-[0_8px_22px_-8px_rgba(0,0,0,0.45)]',
@@ -341,10 +336,9 @@ export default function GameDetail() {
               <button aria-label="Cerrar" className="absolute top-4 right-4 rounded-full bg-white/15 p-2.5 text-white">
                 <X className="size-5" />
               </button>
-              <img
+              <ResilientGameImg
                 src={viewer}
-                alt=""
-                referrerPolicy="no-referrer"
+                loading="eager"
                 className="max-h-[90dvh] max-w-[92vw] rounded-2xl border-2 border-white/20 object-contain shadow-2xl"
               />
             </motion.div>

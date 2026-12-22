@@ -12,6 +12,9 @@ import {
 } from '../lib/bgg';
 import type { Game } from '../lib/types';
 import { cn, imageFileToDataUrl } from '../lib/utils';
+import { Link } from 'react-router-dom';
+import { logDiag } from '../lib/diagnostics';
+import { ResilientGameImg } from './ResilientGameImg';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 
@@ -93,8 +96,9 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
     }
   }
 
-  async function handleUniversalSearch(nextPage = 1) {
-    const raw = queryOrUrl.trim() || game.name;
+  async function handleUniversalSearch(nextPage = 1, explicitRaw?: string) {
+    const raw = (explicitRaw ?? queryOrUrl).trim() || game.name;
+    logDiag('info', 'images', 'dialog-search', `Búsqueda manual en diálogo de imágenes de «${game.name}»: ${raw}`, { gameId: game.id, query: raw, nextPage });
     setBusy(true);
     try {
       // Caso 1: Paginación adicional de BGG
@@ -204,11 +208,9 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                       Enlace roto
                     </div>
                   ) : (
-                    <img
+                    <ResilientGameImg
                       src={src}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      onError={() => setBrokenSet((prev) => new Set(prev).add(src))}
+                      onAllFailed={() => setBrokenSet((prev) => new Set(prev).add(src))}
                       className="h-full w-full object-cover"
                     />
                   )}
@@ -287,7 +289,7 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
               disabled={busy}
               onClick={() => {
                 setQueryOrUrl(game.name);
-                setTimeout(() => void handleUniversalSearch(1), 10);
+                void handleUniversalSearch(1, game.name);
               }}
               className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-violet-400 hover:underline"
             >
@@ -313,6 +315,14 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
             </Button>
           </form>
 
+          <p className="text-[11px] text-zinc-500">
+            Si alguna fuente falla en tu red, revisa o exporta el diagnóstico en{' '}
+            <Link to="/ajustes?tab=logs" onClick={onClose} className="font-semibold text-violet-400 underline">
+              Ajustes › Logs
+            </Link>
+            .
+          </p>
+
           {candidates.length > 0 && (
             <>
               <p className="text-[11px] text-zinc-400">
@@ -335,13 +345,10 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                       )}
                       title={added ? 'Ya añadida' : 'Toca para añadir'}
                     >
-                      <img
+                      <ResilientGameImg
                         src={cand}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const btn = e.currentTarget.closest('button');
-                          if (btn) btn.style.display = 'none';
+                        onAllFailed={() => {
+                          setCandidates((prev) => prev.filter((u) => u !== cand));
                         }}
                         className="h-full w-full object-cover"
                       />

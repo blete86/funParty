@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Game } from '../lib/types';
 import { alpha, cn } from '../lib/utils';
+import { ResilientGameImg } from './ResilientGameImg';
 
 export function GameIcon({
   game,
@@ -14,7 +15,6 @@ export function GameIcon({
   emoji?: string;
   color?: string;
   alt?: string;
-  /** Si es true, se adapta a la proporción natural de la portada (vertical/cuadrada/horizontal) sin marco interior y respetando tamaño máximo. */
   adaptive?: boolean;
   className?: string;
 }) {
@@ -36,13 +36,11 @@ export function GameIcon({
             {e}
           </span>
         )}
-        <img
+        <ResilientGameImg
           src={src}
           alt={alt ?? game?.name ?? ''}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onLoad={() => setOk(true)}
-          onError={() => setErr(true)}
+          onLoadSuccess={() => setOk(true)}
+          onAllFailed={() => setErr(true)}
           style={{ borderColor: alpha(c, 0.55) }}
           className={cn(
             'block h-auto max-h-40 w-auto max-w-[155px] rounded-2xl border-2 shadow-[0_10px_28px_-8px_rgba(0,0,0,0.55)] transition-opacity sm:max-h-44 sm:max-w-[180px]',
@@ -63,13 +61,11 @@ export function GameIcon({
     >
       {(!src || !ok || err) && <span aria-hidden>{e}</span>}
       {src && !err && (
-        <img
+        <ResilientGameImg
           src={src}
           alt={alt ?? game?.name ?? ''}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onLoad={() => setOk(true)}
-          onError={() => setErr(true)}
+          onLoadSuccess={() => setOk(true)}
+          onAllFailed={() => setErr(true)}
           className={cn('h-full w-full object-cover transition-opacity', ok ? 'opacity-100' : 'opacity-0')}
         />
       )}

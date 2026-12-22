@@ -275,7 +275,7 @@ export function AppShell() {
             <aside
               className={cn(
                 'sticky top-0 flex h-dvh shrink-0 flex-col items-center justify-between border-r border-line bg-[var(--color-nav)]/92 py-3.5 backdrop-blur-xl',
-                isTv ? 'w-28 px-3' : 'w-22 px-2',
+                isTv ? 'w-28 px-3' : 'w-24 px-2',
               )}
             >
               <NavLink to="/" aria-label="Fun Party Inicio" className="mt-0.5 shrink-0">
@@ -305,8 +305,10 @@ export function AppShell() {
               </nav>
 
               <div className="flex shrink-0 flex-col items-center gap-1.5">
-                <CloudSyncButton compact />
-                <QuickSchemeButton compact />
+                <div className="flex items-center justify-center gap-1.5">
+                  <CloudSyncButton compact />
+                  <QuickSchemeButton compact />
+                </div>
                 <LayoutModeButton />
               </div>
             </aside>
