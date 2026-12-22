@@ -1,10 +1,15 @@
-import type { GameDoc } from '../engine/types';
+import type { GameDoc, SpecialCard, SpecialCardMotif } from '../engine/types';
 import { int, str, strList } from './validate';
 
 const MODES = ['points', 'countdown', 'dice_matrix'] as const;
 const WINS = ['high', 'low'] as const;
 const ENDS = ['target', 'rounds', 'manual', 'zero'] as const;
 const ENTRIES = ['round', 'free'] as const;
+const MOTIFS: readonly SpecialCardMotif[] = [
+  'reverse', 'skip', 'draw2', 'wild', 'wild4', 'flip', 'bomb', 'defuse', 'nope', 'attack',
+  'shuffle', 'peek', 'steal', 'shield', 'pirate', 'king', 'mermaid', 'organ', 'virus',
+  'medicine', 'swap', 'bonus', 'star',
+] as const;
 
 const pickEnum = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
   allowed.includes(v as T) ? (v as T) : fallback;
@@ -28,6 +33,9 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   if (has('color')) g.color = str(body.color, 9) || g.color;
   for (const k of ['category', 'description', 'manufacturer', 'objective', 'rules_url', 'duration_text'] as const)
     if (has(k)) g[k] = str(body[k], 2000);
+  if (has('rules_pdf_url')) g.rules_pdf_url = str(body.rules_pdf_url, 2000);
+  if (has('rules_pdf_text')) g.rules_pdf_text = str(body.rules_pdf_text, 45000);
+  if (has('local_pdf_name')) g.local_pdf_name = body.local_pdf_name ? str(body.local_pdf_name, 160) : null;
   if (has('entry_label')) g.entry_label = str(body.entry_label, 24) || 'puntos';
   for (const k of ['rules', 'setup', 'scoring_notes', 'aliases'] as const) if (has(k)) g[k] = strList(body[k]);
   if (has('mode')) g.mode = pickEnum(body.mode, MODES, g.mode);
@@ -53,6 +61,26 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
       .map((x) => ({ name: str(x?.name, 80), reason: str(x?.reason, 300) }))
       .filter((x) => Boolean(x.name))
       .slice(0, 8);
+  }
+  if (has('special_cards') && Array.isArray(body.special_cards)) {
+    const cleanCards: SpecialCard[] = [];
+    (body.special_cards as Record<string, unknown>[]).forEach((raw, idx) => {
+      const cname = str(raw?.name, 80);
+      const shortEff = str(raw?.short_effect, 240);
+      if (!cname || !shortEff) return;
+      const motif = MOTIFS.includes(raw?.motif as SpecialCardMotif) ? (raw.motif as SpecialCardMotif) : undefined;
+      cleanCards.push({
+        id: str(raw?.id, 60) || `card-${idx + 1}-${Date.now().toString(36)}`,
+        name: cname,
+        ...(raw?.badge ? { badge: str(raw.badge, 32) } : {}),
+        ...(raw?.color ? { color: str(raw.color, 12) } : {}),
+        ...(motif ? { motif } : {}),
+        image: raw?.image ? str(raw.image, 1_500_000) : null,
+        short_effect: shortEff,
+        ...(raw?.detail_example ? { detail_example: str(raw.detail_example, 1200) } : {}),
+      });
+    });
+    g.special_cards = cleanCards.slice(0, 40);
   }
   if (has('ai_status')) g.ai_status = (['pending', 'ready', 'error'] as const).find((s) => s === body.ai_status) ?? null;
   if (has('ai_error')) g.ai_error = str(body.ai_error, 500) || null;
@@ -95,8 +123,12 @@ export function blankGame(id: string, sortOrder: number): GameDoc {
     setup: [],
     scoring_notes: [],
     rules_url: '',
+    rules_pdf_url: '',
+    rules_pdf_text: '',
+    local_pdf_name: null,
     duration_text: '25 min',
     similar_games: [],
+    special_cards: [],
     image_url: null,
     images: [],
     bgg_id: null,

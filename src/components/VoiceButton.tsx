@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { keys } from '../hooks/queries';
+import { AI_PROVIDERS, answerGameRuleQuestionSmart } from '../lib/ai';
 import { api } from '../lib/api';
 import {
   emitPanel,
@@ -136,6 +137,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
   const [micError, setMicError] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [aiRuleAnswer, setAiRuleAnswer] = useState<{ gameName: string; question: string; answer: string; providerLabel: string } | null>(null);
   const [voiceCfg, setVoiceCfg] = useState<VoiceUserConfig>(DEFAULT_VOICE_CONFIG);
 
   const recRef = useRef<ReturnType<typeof getRecognition>>(null);
@@ -150,6 +152,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
   const isPrisma = designSystem === 'prisma';
 
   const routeMatchId = location.pathname.match(/^\/partida\/([^/]+)/)?.[1] ?? null;
+  const routeGameId = location.pathname.match(/^\/juegos\/([^/]+)/)?.[1] ?? null;
 
   useEffect(() => {
     const reload = () => void loadVoiceConfig().then(setVoiceCfg);
@@ -212,6 +215,34 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
       };
 
       switch (cmd.type) {
+        case 'rule_question': {
+          const fallbackGame =
+            (routeGameId ? games.find((g) => g.id === routeGameId) : null) ??
+            (current ? games.find((g) => g.id === current.game_id) : null) ??
+            null;
+          const targetGame = cmd.game ?? fallbackGame;
+          if (!targetGame) {
+            throw new Error(
+              cmd.gameHint
+                ? `No encuentro el juego «${cmd.gameHint}» en tu catálogo.`
+                : 'Indica de qué juego es la duda (ej. «En el juego UNO: ¿...?») o ábrela desde una partida en curso.',
+            );
+          }
+          setAiRuleAnswer(null);
+          const { answer, usedProvider } = await answerGameRuleQuestionSmart(targetGame, cmd.question);
+          setAiRuleAnswer({
+            gameName: targetGame.name,
+            question: cmd.question,
+            answer,
+            providerLabel: AI_PROVIDERS[usedProvider].label,
+          });
+          setOpen(true);
+          setText('');
+          setHeard('');
+          say(answer);
+          return;
+        }
+
         case 'open_timer': {
           navigate('/reloj');
           toast.success('Temporizador abierto');
@@ -632,6 +663,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
     setListening(false);
     setHeard('');
     setMicError(null);
+    setAiRuleAnswer(null);
     setOpen(false);
   }
 
@@ -761,7 +793,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
                 >
                   <input
                     className="field h-11 flex-1"
-                    placeholder="O escríbelo: Quita 10 puntos a Ana y Luis"
+                    placeholder="Ej: Duda: ¿qué hace esta carta? o Quita 10 a Ana"
                     value={text}
                     onChange={(e) => setText(e.target.value)}
                     aria-label="Escribe un comando"
@@ -776,8 +808,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
                   </button>
                 </form>
                 <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
-                  Ejemplos: «Quita 15 puntos a Pablo» · «¿Cuántos puntos faltan para ganar?» · «Apunta 10 puntos a
-                  todos» · «¿De cuánto gana el primero?» ·{' '}
+                  Ejemplos: «Duda: ¿qué pasa si empatamos?» · «En el juego UNO, ¿puedo tirar un +4?» · «Quita 15 puntos a Pablo» ·{' '}
                   <Link to="/ajustes?tab=voz" onClick={closeModal} className="text-violet-300 underline">
                     Personalizar comandos
                   </Link>

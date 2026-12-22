@@ -118,6 +118,14 @@ describe('parseCommand (comandos originales + nuevos)', () => {
     expect(parseCommand('¿A quién le toca?', games).type).toBe('round_info');
     expect(parseCommand('Revancha', games).type).toBe('rematch');
     expect(parseCommand('Abre el temporizador', games).type).toBe('open_timer');
+    expect(parseCommand('Duda: ¿qué pasa si robo y no quiero la carta?', games)).toMatchObject({
+      type: 'rule_question',
+      question: '¿qué pasa si robo y no quiero la carta?',
+    });
+    expect(parseCommand('En el juego UNO, ¿puedo tirar un +4 si tengo el mismo color?', games)).toMatchObject({
+      type: 'rule_question',
+      game: expect.objectContaining({ id: 'uno' }),
+    });
     expect(parseCommand('Sortea quién empieza', games).type).toBe('draw_starter');
     expect(parseCommand('Pablo, 4 damas', games)).toMatchObject({
       type: 'dice_score',

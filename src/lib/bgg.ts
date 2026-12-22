@@ -281,7 +281,7 @@ export function isCleanGameImageUrl(u: unknown): string | null {
   if (s.startsWith('//')) s = 'https:' + s;
   if (!/^https?:\/\//i.test(s)) return null;
   if (
-    /avatar|micro|square30|geekdo-static|favicon|logo[-_./]|brand[-_./]|sprite|pixel|1x1|badge|icon[-_./]|\bads?\b|doubleclick|gravatar|emoji|placeholder|blank\.gif|loader|spinner|payment|visa|mastercard|paypal|flag|\.svg(?:\?|$)/i.test(
+    /avatar|micro|square30|geekdo-static|favicon|logo[-_./]|brand[-_./]|sprite|pixel|1x1|badge|icon[-_./]|\bads?\b|doubleclick|gravatar|emoji|placeholder|blank\.gif|loader|spinner|payment|visa|mastercard|paypal|flag|banner|slider|newsletter|envio|shipping|author|perfil|social|facebook|twitter|instagram|youtube|tiktok|whatsapp|\.svg(?:\?|$)/i.test(
       s,
     )
   ) {
@@ -345,7 +345,7 @@ async function discoverGameViaJinaSearch(query: string): Promise<JinaSerpDiscove
   if (!q || /^https?:\/\//i.test(q)) return out;
 
   const t0 = performance.now();
-  const searchPrompt = `${q} boardgamegeek boardgame "juego" OR "card game"`;
+  const searchPrompt = `${q} boardgamegeek boardgame portada componentes cartas "juego" OR "card game"`;
   const url = `https://s.jina.ai/${encodeURIComponent(searchPrompt)}`;
 
   try {
@@ -879,7 +879,8 @@ export async function fetchBggGallery(gameId: number, page = 1): Promise<string[
 
   // 1) API oficial JSON `api.geekdo.com/api/images` (intenta fetch directo del navegador + Worker + allorigins)
   const urlsToTry = [
-    `https://api.geekdo.com/api/images?ajax=1&gallery=all&nosession=1&objectid=${gameId}&objecttype=thing&pageid=${page}&showcount=24&sort=hot`,
+    `https://api.geekdo.com/api/images?ajax=1&gallery=game&nosession=1&objectid=${gameId}&objecttype=thing&pageid=${page}&showcount=24&sort=hot`,
+    `https://api.geekdo.com/api/images?ajax=1&gallery=all&nosession=1&objectid=${gameId}&objecttype=thing&pageid=${page}&showcount=18&sort=hot`,
     ...(page === 1
       ? [
           `https://api.geekdo.com/api/images?ajax=1&nosession=1&objectid=${gameId}&objecttype=thing&pageid=1&showcount=24`,

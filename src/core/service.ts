@@ -83,6 +83,20 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
         });
         repo.setSetting('__migrated_dados_matrix_v1', '1');
       }
+      const migrationCardsDone = repo.getSetting('__migrated_special_cards_v1');
+      if (!migrationCardsDone) {
+        const seeds = seedGames();
+        repo.transaction(() => {
+          for (const sg of seeds) {
+            if (!sg.special_cards?.length) continue;
+            const cur = repo.get<GameDoc>('games', sg.id);
+            if (cur && (!cur.special_cards || cur.special_cards.length === 0)) {
+              repo.put('games', { ...cur, special_cards: sg.special_cards });
+            }
+          }
+        });
+        repo.setSetting('__migrated_special_cards_v1', '1');
+      }
       return false;
     },
 

@@ -181,6 +181,11 @@ export function VoiceSettings() {
       case 'draw_starter':
         setTestResult('✅ Sortear al azar quién empieza la partida');
         break;
+      case 'rule_question':
+        setTestResult(
+          `✅ Consulta IA de reglamento${parsed.game ? ` (${parsed.game.name})` : parsed.gameHint ? ` (${parsed.gameHint})` : ''}: «${parsed.question}»`,
+        );
+        break;
       case 'open_timer':
         setTestResult('✅ Abrir pantalla del Temporizador');
         break;

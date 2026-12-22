@@ -1,5 +1,5 @@
 /** Funciones de IA de alto nivel con rotación automática entre proveedores configurados. */
-import { AI_PROMPT, parseJsonObject } from '../../core/ai-prompt';
+import { AI_PROMPT, buildRulesQaPrompt, parseJsonObject } from '../../core/ai-prompt';
 import type { Game } from '../types';
 import {
   AI_CONFIG_EVENT,
@@ -75,6 +75,10 @@ export type AiSheet = Partial<
     | 'min_players'
     | 'max_players'
     | 'teams'
+    | 'color'
+    | 'duration_text'
+    | 'similar_games'
+    | 'special_cards'
     | 'aliases'
   >
 >;
@@ -133,3 +137,37 @@ export async function generateGameSheetSmart(
 
 export const providerLabel = (cfg: AiConfig | null) =>
   cfg ? `${AI_PROVIDERS[cfg.provider].label} (${cfg.model})` : 'sin configurar';
+
+
+export async function answerGameRuleQuestionSmart(
+  game: Game,
+  question: string,
+  fetchImpl?: typeof fetch,
+): Promise<{ answer: string; usedProvider: AiProvider; usedModel: string }> {
+  const configs = getActiveAiConfigs(undefined, { requireWorkerForNvidia: true });
+  if (!configs.length) {
+    throw new AiError(
+      'auth',
+      'Para consultar dudas de reglamento a la IA, configura primero una clave gratuita (Gemini, Groq o NVIDIA) en Ajustes › IA.',
+    );
+  }
+
+  const { system, prompt } = buildRulesQaPrompt(game, question);
+  const errors: string[] = [];
+
+  for (const cfg of configs) {
+    try {
+      const raw = await callAi(cfg, { system, prompt, json: false, maxTokens: 900, timeoutMs: 28_000 }, fetchImpl);
+      const clean = raw
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/^["'«]|["'»]$/g, '')
+        .trim();
+      if (clean) {
+        return { answer: clean, usedProvider: cfg.provider, usedModel: cfg.model };
+      }
+    } catch (e) {
+      errors.push(`${AI_PROVIDERS[cfg.provider].label}: ${(e as Error).message}`);
+    }
+  }
+  throw new AiError('other', errors.join(' · ') || 'No se pudo obtener respuesta de la IA.');
+}

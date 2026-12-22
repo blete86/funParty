@@ -1,47 +1,59 @@
-export interface AiGameSheet {
-  name: string;
-  emoji: string;
-  category: string;
-  description: string;
-  manufacturer: string;
-  objective: string;
-  setup: string[];
-  rules: string[];
-  scoring_notes: string[];
-  mode: 'points' | 'countdown';
-  win_condition: 'high' | 'low';
-  end_type: 'target' | 'rounds' | 'manual' | 'zero';
-  target_score: number | null;
-  rounds_count: number | null;
-  start_score_default: number;
-  entry_mode: 'round' | 'free';
-  entry_label: string;
-  default_entry: number | null;
-  alert_margin: number;
-  min_players: number;
-  max_players: number;
-  teams: boolean;
-  aliases: string[];
-}
+import type { Game } from '../lib/types';
 
-export const AI_PROMPT = (name: string, context?: string) => `Eres un experto en juegos de mesa y de cartas. Prepara la ficha del juego "${name}" para una app de marcador en español de España.
-Responde SOLO con un objeto JSON válido (sin markdown ni comentarios) con estas claves:
-name (nombre oficial), emoji (1 emoji), category (2-3 palabras, p. ej. "Descarte / Memoria"), description (1 frase),
-manufacturer (editorial), duration_text (duración oficial del fabricante, ej. "20–30 min"), similar_games (array de 3 objetos {"name":"Nombre","reason":"1 frase de por qué se parece"}), objective (1 frase), setup (array de pasos), rules (array de pasos de cómo se juega),
-scoring_notes (array de notas de puntuación),
-mode ("points" si se suman puntos, "countdown" si cada jugador gasta un presupuesto),
-win_condition ("high" si gana quien tiene más, "low" si gana quien tiene menos),
-end_type ("target" si termina al llegar a una puntuación, "rounds" si se juega un nº fijo de rondas, "zero" si termina cuando alguien llega a 0, "manual" si no hay fin claro),
-target_score (número o null), rounds_count (número o null), start_score_default (número, 0 salvo presupuestos),
-entry_mode ("round" si todos puntúan cada ronda, "free" si cada anotación es de un solo jugador),
-entry_label (unidad: "puntos", "victorias", "fichas"...), default_entry (1 si se cuentan victorias de ronda, si no null),
-alert_margin (número para avisar cuando alguien esté cerca del final), min_players, max_players,
-teams (true si se juega por parejas), aliases (array de formas en que alguien podría pronunciar el nombre en español).
-Si el juego no tiene puntuación propia (gana el último superviviente), usa victorias: entry_label "victorias", default_entry 1, end_type "target", target_score 3, entry_mode "free".${
-  context ? `\n\nDatos ya conocidos del juego (respétalos y úsalos como referencia):\n${context}` : ''
+export const AI_PROMPT = (name: string, context?: string) => `Eres un experto en juegos de mesa y de cartas. Prepara la ficha oficial del juego "${name}" para la app Fun Party en español de España.
+Responde SOLO con un objeto JSON válido (sin markdown ni comentarios) respetando estrictamente estos límites concisos:
+- name (nombre oficial, máx 60 car.)
+- emoji (1 emoji)
+- color (hex "#RRGGBB" acorde a la caja)
+- category (1-3 palabras, ej. "Cartas / Acción")
+- description (1-2 frases cortas, máx 200 car.)
+- manufacturer (editorial)
+- duration_text (duración oficial corta, ej. "15–20 min")
+- similar_games (array de 3 objetos {"name":"Nombre","reason":"1 frase corta"})
+- objective (1 sola frase directa, máx 160 car.)
+- setup (array de 3 a 5 pasos cortos de preparación, máx 140 car. por paso)
+- rules (array de 4 a 7 pasos claros y concisos de cómo se juega, máx 175 car. por paso)
+- scoring_notes (array de 2 a 5 notas concisas de puntuación)
+- special_cards: si el juego tiene cartas especiales, de acción, personajes o fichas con habilidad (ej. UNO, UNO Flip, Exploding, Virus, Skull King, Flip 7, Cabo, Jungo...), incluye un array de 2 a 10 objetos con:
+  {"id":"slug-unico","name":"Nombre de carta","badge":"Acción|Ataque|Defensa|Comodín|Habilidad","color":"#RRGGBB","motif":"reverse|skip|draw2|wild|wild4|flip|bomb|defuse|nope|attack|shuffle|peek|steal|shield|pirate|king|mermaid|organ|virus|medicine|swap|bonus|star","image":null,"short_effect":"qué hace en 1 línea (máx 110 car.)","detail_example":"aclaración o ejemplo práctico (máx 280 car.)"}. Si no tiene cartas/piezas especiales, pon [].
+- mode ("points" | "countdown")
+- win_condition ("high" | "low")
+- end_type ("target" | "rounds" | "zero" | "manual")
+- target_score (número o null), rounds_count (número o null), start_score_default (número, 0 salvo countdown)
+- entry_mode ("round" | "free"), entry_label ("puntos", "victorias", "fichas"...), default_entry (1 solo si va por victorias rápidas de 1 toque, si no null)
+- alert_margin (número), min_players, max_players, teams (boolean), aliases (array de 2-4 variantes habladas).
+Si el juego no tiene puntos numéricos y gana el último superviviente o quien gana manos sueltas, usa victorias: entry_label "victorias", default_entry 1, end_type "target", target_score 3, entry_mode "free".${
+  context ? `\n\nDatos verificados ya conocidos del juego (respétalos):\n${context}` : ''
 }`;
 
-/** Extrae el primer objeto JSON válido, limpiando bloques <think>...</think> y markdown ```json. */
+export function buildRulesQaPrompt(game: Game, question: string): { system: string; prompt: string } {
+  const cardsText = (game.special_cards ?? [])
+    .map((c) => `- ${c.name} (${c.badge || 'Especial'}): ${c.short_effect}${c.detail_example ? ` | Detalle: ${c.detail_example}` : ''}`)
+    .join('\n');
+
+  const pdfExcerpt = (game.rules_pdf_text || '').trim().slice(0, 22000);
+
+  const system =
+    'Eres el árbitro oficial de reglas de juegos de mesa en Fun Party. Responde en español de España de forma clara, directa, amable y concisa (entre 2 y 5 frases cortas, ideal para leer y escuchar en voz alta en mitad de una partida). Basa tu respuesta prioritariamente en el reglamento oficial proporcionado; si un detalle es una variante casera frente a la regla oficial, acláralo brevemente.';
+
+  const prompt = [
+    `JUEGO: ${game.name}${game.manufacturer ? ` (${game.manufacturer})` : ''}`,
+    `Jugadores: ${game.min_players}-${game.max_players} | Duración: ${game.duration_text || '—'}`,
+    game.objective ? `Objetivo: ${game.objective}` : '',
+    game.setup?.length ? `Preparación:\n${game.setup.map((s, i) => `${i + 1}. ${s}`).join('\n')}` : '',
+    game.rules?.length ? `Reglas de la ficha:\n${game.rules.map((r, i) => `${i + 1}. ${r}`).join('\n')}` : '',
+    game.scoring_notes?.length ? `Puntuación:\n${game.scoring_notes.map((s) => `- ${s}`).join('\n')}` : '',
+    cardsText ? `Cartas / Componentes especiales:\n${cardsText}` : '',
+    pdfExcerpt ? `Texto extraído del reglamento oficial PDF:\n${pdfExcerpt}` : '',
+    `\nPREGUNTA DEL JUGADOR: "${question.trim()}"`,
+    'Respuesta directa:',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return { system, prompt };
+}
+
 export function parseJsonObject(text: string): Record<string, unknown> {
   const cleaned = String(text || '')
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
@@ -58,10 +70,10 @@ export function parseJsonObject(text: string): Record<string, unknown> {
   try {
     value = JSON.parse(candidate.slice(start, end + 1));
   } catch {
-    throw new Error('La IA devolvió un JSON incompleto o mal formado. Inténtalo de nuevo.');
+    throw new Error('La respuesta de la IA contenía un JSON mal formado');
   }
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('La IA no devolvió una ficha válida');
+    throw new Error('La respuesta de la IA no es un objeto JSON válido');
   }
   return value as Record<string, unknown>;
 }

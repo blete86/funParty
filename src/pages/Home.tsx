@@ -10,6 +10,7 @@ import { useGames, useMatches } from '../hooks/queries';
 import { useDisplayPrefs } from '../lib/displayPrefs';
 import { useAppearance } from '../lib/themes';
 import { cn, joinNames } from '../lib/utils';
+import { APP_VERSION } from '../lib/version';
 
 export default function Home() {
   const { data: matches = [], isSuccess } = useMatches();
@@ -54,7 +55,7 @@ export default function Home() {
             <p className="eyebrow inline-flex items-center gap-1.5">
               <Sparkles className="size-3.5 text-violet-400" /> Puntuaciones de Juegos
             </p>
-            <h1 className="mt-1 text-4xl font-black tracking-tight text-zinc-50 sm:text-5xl">Fun Party</h1>
+            <div className="mt-1 flex items-baseline gap-2.5"><h1 className="text-4xl font-black tracking-tight text-zinc-50 sm:text-5xl">Fun Party</h1><span className="rounded-lg border border-line-strong/70 bg-surface/75 px-2 py-0.5 font-mono text-[11px] font-bold text-violet-300">v{APP_VERSION}</span></div>
             <p className="mt-2.5 text-sm leading-relaxed text-zinc-300">
               Reúnete con amigos y familia, coge tus juegos favoritos y comienza la diversión...
             </p>
@@ -152,7 +153,7 @@ export default function Home() {
           <BrandLogo size="lg" />
           <div>
             <p className="eyebrow">Puntuaciones de Juegos</p>
-            <h1 className="mt-0.5 text-4xl font-extrabold tracking-[-0.025em] text-zinc-50 sm:text-5xl">Fun Party</h1>
+            <div className="mt-0.5 flex items-baseline gap-2.5"><h1 className="text-4xl font-extrabold tracking-[-0.025em] text-zinc-50 sm:text-5xl">Fun Party</h1><span className="rounded-lg border border-line bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-bold text-zinc-400">v{APP_VERSION}</span></div>
           </div>
         </div>
         {!isWideShell && (

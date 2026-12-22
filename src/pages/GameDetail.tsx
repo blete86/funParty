@@ -4,6 +4,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   ImageIcon,
   Loader2,
   Play,
@@ -24,6 +25,8 @@ import { GameFormDialog } from '../components/GameFormDialog';
 import { GameIcon } from '../components/GameIcon';
 import { ResilientGameImg } from '../components/ResilientGameImg';
 import { ImagesDialog } from '../components/ImagesDialog';
+import { RulebookPdfDialog } from '../components/RulebookPdfDialog';
+import { SpecialCardsSection } from '../components/SpecialCardsSection';
 import { Dialog } from '../components/ui/Dialog';
 import { keys, useGame, useInvalidate } from '../hooks/queries';
 import { useAiAvailability, useAiRunning, useDeviceAiGeneration } from '../hooks/useAi';
@@ -114,6 +117,7 @@ export default function GameDetail() {
   const [managing, setManaging] = useState(false);
   const [viewer, setViewer] = useState<string | null>(null);
   const [similarOpen, setSimilarOpen] = useState(false);
+  const [pdfOpen, setPdfOpen] = useState(false);
   const invalidate = useInvalidate();
   const ai = useAiAvailability();
   const deviceAi = useDeviceAiGeneration();
@@ -294,6 +298,8 @@ export default function GameDetail() {
           )}
         </section>
 
+        <SpecialCardsSection game={game} editable />
+
         <GameRules game={game} />
       </div>
 
@@ -322,6 +328,7 @@ export default function GameDetail() {
 
       <GameFormDialog open={editing} onClose={() => setEditing(false)} game={game} />
       <ImagesDialog open={managing} onClose={() => setManaging(false)} game={game} />
+      <RulebookPdfDialog open={pdfOpen} onClose={() => setPdfOpen(false)} game={game} />
 
       {createPortal(
         <AnimatePresence>

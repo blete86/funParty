@@ -13,6 +13,7 @@ import {
 import { api } from '../lib/api';
 import { fetchBggDetails, searchBggGames, searchOpenWebGameImages } from '../lib/bgg';
 import { logDiag } from '../lib/diagnostics';
+import { searchOfficialRulebookPdfs } from '../lib/pdfStore';
 import type { Game } from '../lib/types';
 import { WORKER_URL_EVENT } from '../lib/workerUrl';
 import { keys } from './queries';
@@ -132,7 +133,13 @@ export function useDeviceAiGeneration() {
             imagesCount: imgs.length,
           });
         }
-        const { sheet, usedProvider } = await generateGameSheetSmart(game.name, gameContext({ ...latestBefore, ...extraBgg }));
+        const [{ sheet, usedProvider }, pdfHits] = await Promise.all([
+          generateGameSheetSmart(game.name, gameContext({ ...latestBefore, ...extraBgg })),
+          latestBefore.rules_pdf_url ? Promise.resolve([]) : searchOfficialRulebookPdfs(game.name, latestBefore.manufacturer || extraBgg.manufacturer),
+        ]);
+        if (!latestBefore.rules_pdf_url && pdfHits[0]?.url) {
+          extraBgg.rules_pdf_url = pdfHits[0].url;
+        }
         await api.games.update(game.id, {
           ...sheet,
           ...extraBgg,

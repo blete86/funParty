@@ -3,6 +3,42 @@ export type WinCondition = 'high' | 'low';
 export type EndType = 'target' | 'rounds' | 'manual' | 'zero';
 export type EntryMode = 'round' | 'free';
 
+export type SpecialCardMotif =
+  | 'reverse'
+  | 'skip'
+  | 'draw2'
+  | 'wild'
+  | 'wild4'
+  | 'flip'
+  | 'bomb'
+  | 'defuse'
+  | 'nope'
+  | 'attack'
+  | 'shuffle'
+  | 'peek'
+  | 'steal'
+  | 'shield'
+  | 'pirate'
+  | 'king'
+  | 'mermaid'
+  | 'organ'
+  | 'virus'
+  | 'medicine'
+  | 'swap'
+  | 'bonus'
+  | 'star';
+
+export interface SpecialCard {
+  id: string;
+  name: string;
+  badge?: string;
+  color?: string;
+  motif?: SpecialCardMotif;
+  image?: string | null;
+  short_effect: string;
+  detail_example?: string;
+}
+
 export interface MatchSettings {
   mode: ScoreMode;
   win_condition: WinCondition;
@@ -106,8 +142,12 @@ export interface GameDoc {
   setup: string[];
   scoring_notes: string[];
   rules_url: string;
+  rules_pdf_url?: string;
+  rules_pdf_text?: string;
+  local_pdf_name?: string | null;
   duration_text: string;
   similar_games: { name: string; reason: string }[];
+  special_cards?: SpecialCard[];
   image_url: string | null;
   images: string[];
   bgg_id: number | null;

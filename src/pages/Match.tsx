@@ -7,7 +7,9 @@ import {
   Check,
   Dices,
   Equal,
+  FileText,
   Flag,
+  Layers,
   ListOrdered,
   Loader2,
   MoreHorizontal,
@@ -26,6 +28,8 @@ import { PlayerAvatar } from '../components/PlayerAvatar';
 import { RoundDialog } from '../components/RoundDialog';
 import { ScoreChart } from '../components/ScoreChart';
 import { ScoreKeypad } from '../components/ScoreKeypad';
+import { RulebookPdfDialog } from '../components/RulebookPdfDialog';
+import { SpecialCardsSection } from '../components/SpecialCardsSection';
 import { StarterDrawModal } from '../components/StarterDrawModal';
 import { WakeScreenToggle } from '../components/WakeScreenGuard';
 import { WinnerOverlay } from '../components/WinnerOverlay';
@@ -66,7 +70,8 @@ export default function MatchPage() {
 
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<'table' | 'chart'>('table');
-  const [panel, setPanel] = useState<'summary' | 'rules' | 'options' | null>(null);
+  const [panel, setPanel] = useState<'summary' | 'cards' | 'rules' | 'options' | null>(null);
+  const [pdfOpen, setPdfOpen] = useState(false);
   const [roundEdit, setRoundEdit] = useState<{ round: Round | null; number: number; edit: boolean } | null>(null);
   const [celebrate, setCelebrate] = useState(false);
   const [manualStarterOpen, setManualStarterOpen] = useState(false);
@@ -350,6 +355,17 @@ export default function MatchPage() {
             <CloudSyncButton compact />
             {!isWideShell && <QuickSchemeButton compact />}
             {!isWideShell && <LayoutModeButton compact />}
+            {(game?.special_cards?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                aria-label="Cartas especiales"
+                title="Consultar cartas y componentes especiales"
+                onClick={() => setPanel('cards')}
+                className="flex size-9 items-center justify-center rounded-xl border border-violet-500/45 bg-violet-500/15 text-violet-300 hover:bg-violet-500/25"
+              >
+                <Layers className="size-4" />
+              </button>
+            )}
             {(
               [
                 ['summary', 'Resumen', ListOrdered],
@@ -589,13 +605,42 @@ export default function MatchPage() {
         </p>
       </Sheet>
 
+      <Sheet
+        open={panel === 'cards'}
+        onClose={() => setPanel(null)}
+        title={`Cartas especiales · ${m.game_name}`}
+        description="Consulta rápida de efectos y ejemplos durante la partida."
+      >
+        {game ? (
+          <SpecialCardsSection game={game} editable={false} compactInMatch />
+        ) : (
+          <p className="text-sm text-zinc-400">No hay cartas especiales registradas.</p>
+        )}
+      </Sheet>
+
       <Sheet open={panel === 'rules'} onClose={() => setPanel(null)} title={`Normas · ${m.game_name}`}>
         {game ? (
-          <GameRules game={game} />
+          <div className="space-y-5">
+            <button
+              type="button"
+              onClick={() => {
+                setPanel(null);
+                setPdfOpen(true);
+              }}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-violet-500/40 bg-violet-500/10 text-xs font-bold text-violet-300 hover:bg-violet-500/20"
+            >
+              <FileText className="size-4" /> Abrir / Gestionar Reglamento Oficial en PDF
+            </button>
+            {(game.special_cards?.length ?? 0) > 0 && (
+              <SpecialCardsSection game={game} editable={false} />
+            )}
+            <GameRules game={game} />
+          </div>
         ) : (
           <p className="text-sm text-zinc-400">No hay normas guardadas para este juego.</p>
         )}
       </Sheet>
+      {game && <RulebookPdfDialog open={pdfOpen} onClose={() => setPdfOpen(false)} game={game} />}
 
       <Sheet open={panel === 'options'} onClose={() => setPanel(null)} title="Opciones de la partida">
         <div className="space-y-2">

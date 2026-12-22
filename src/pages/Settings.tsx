@@ -8,6 +8,9 @@ import { VoiceSettings } from '../components/VoiceSettings';
 import { PageHeader } from '../components/AppShell';
 import { CloudSyncSettings } from '../components/CloudSyncSettings';
 import { DiagnosticLogsSettings } from '../components/DiagnosticLogsSettings';
+import { GamesImportExportSettings } from '../components/GamesImportExportSettings';
+import { StorageSettings } from '../components/StorageSettings';
+import { APP_VERSION } from '../lib/version';
 import { DisplaySettings } from '../components/DisplaySettings';
 import { ThemeLogoSettings } from '../components/ThemeLogoSettings';
 import { GamesManager } from '../components/GamesManager';
@@ -23,8 +26,8 @@ import { getBackup } from '../lib/local/backup';
 import type { Player } from '../lib/types';
 import { joinNames, shortDate } from '../lib/utils';
 
-type Tab = 'jugadores' | 'juegos' | 'temas' | 'pantalla' | 'ia' | 'nube' | 'voz' | 'partidas' | 'logs';
-const VALID_TABS: Tab[] = ['jugadores', 'juegos', 'temas', 'pantalla', 'ia', 'nube', 'voz', 'partidas', 'logs'];
+type Tab = 'jugadores' | 'juegos' | 'importar' | 'temas' | 'pantalla' | 'ia' | 'nube' | 'voz' | 'partidas' | 'espacio' | 'logs';
+const VALID_TABS: Tab[] = ['jugadores', 'juegos', 'importar', 'temas', 'pantalla', 'ia', 'nube', 'voz', 'partidas', 'espacio', 'logs'];
 
 function PlayersTab() {
   const { data: players = [] } = usePlayers();
@@ -267,7 +270,7 @@ export default function Settings() {
 
   return (
     <div>
-      <PageHeader eyebrow="Configuración general" title="Ajustes" />
+      <PageHeader eyebrow={`Configuración general · v${APP_VERSION}`} title="Ajustes" />
       <Tabs
         className="mb-4 overflow-x-auto"
         value={tab}
@@ -275,23 +278,27 @@ export default function Settings() {
         options={[
           { value: 'jugadores', label: 'Jugadores' },
           { value: 'juegos', label: 'Juegos' },
+          { value: 'importar', label: 'Importar JSON' },
           { value: 'temas', label: 'Temas y Logo' },
           { value: 'pantalla', label: 'Pantalla' },
           { value: 'ia', label: 'IA' },
           { value: 'nube', label: 'Nube' },
           { value: 'voz', label: 'Voz' },
           { value: 'partidas', label: 'Partidas' },
+          { value: 'espacio', label: 'Espacio DB' },
           { value: 'logs', label: 'Logs' },
         ]}
       />
       {tab === 'jugadores' && <PlayersTab />}
       {tab === 'juegos' && <GamesManager />}
+      {tab === 'importar' && <GamesImportExportSettings />}
       {tab === 'temas' && <ThemeLogoSettings />}
       {tab === 'pantalla' && <DisplaySettings />}
       {tab === 'ia' && <AiSettings />}
       {tab === 'nube' && <CloudSyncSettings />}
       {tab === 'voz' && <VoiceSettings />}
       {tab === 'partidas' && <MatchesTab />}
+      {tab === 'espacio' && <StorageSettings />}
       {tab === 'logs' && <DiagnosticLogsSettings />}
     </div>
   );

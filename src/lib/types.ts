@@ -1,3 +1,6 @@
+import type { SpecialCard, SpecialCardMotif } from '../engine/types';
+
+export type { SpecialCard, SpecialCardMotif };
 export type ScoreMode = 'points' | 'countdown' | 'dice_matrix';
 export type WinCondition = 'high' | 'low';
 export type EndType = 'target' | 'rounds' | 'manual' | 'zero';
@@ -31,8 +34,12 @@ export interface Game {
   setup: string[];
   scoring_notes: string[];
   rules_url: string;
+  rules_pdf_url?: string;
+  rules_pdf_text?: string;
+  local_pdf_name?: string | null;
   duration_text: string;
   similar_games: { name: string; reason: string }[];
+  special_cards?: SpecialCard[];
   image_url: string | null;
   images: string[];
   bgg_id: number | null;

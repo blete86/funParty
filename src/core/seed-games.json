@@ -78,6 +78,31 @@
         "name": "Golf de cartas",
         "reason": "Objetivo similar de reducir cartas boca abajo."
       }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "sky-neg",
+        "name": "Cartas Negativas (−2 y −1) y Cero",
+        "badge": "Óptimas",
+        "color": "#3B82F6",
+        "motif": "bonus",
+        "image": null,
+        "short_effect": "Restan puntos a tu suma; evita juntar tres −2 en la misma columna o los perderás al descartarse.",
+        "detail_example": "Una columna de tres cartas negativas iguales se retira igual que las positivas, perdiendo esos puntos negativos."
+      },
+      {
+        "id": "sky-col",
+        "name": "Columna de 3 Iguales y Cierre ×2",
+        "badge": "Regla Clave",
+        "color": "#EF4444",
+        "motif": "wild",
+        "image": null,
+        "short_effect": "3 iguales en vertical = 0 pts. Quien cierra la ronda debe tener la menor suma estricta.",
+        "detail_example": "Si cierras y alguien te empata o tiene menos puntos que tú, tus puntos positivos de esa ronda se duplican (×2)."
+      }
     ]
   },
   {
@@ -153,6 +178,51 @@
       {
         "name": "No Thanks!",
         "reason": "Rondas rápidas de presión sobre tu suerte."
+      }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "f7-second",
+        "name": "Second Chance",
+        "badge": "Escudo",
+        "color": "#10B981",
+        "motif": "shield",
+        "image": null,
+        "short_effect": "Si levantas un número repetido, descarta esta carta junto al duplicado y sigues en la ronda.",
+        "detail_example": "Solo puedes tener 1 activa frente a ti."
+      },
+      {
+        "id": "f7-freeze",
+        "name": "Freeze (Congelar)",
+        "badge": "Acción",
+        "color": "#06B6D4",
+        "motif": "skip",
+        "image": null,
+        "short_effect": "Obliga a un jugador activo a plantarse al instante asegurando lo que lleva.",
+        "detail_example": "Ideal para frenar a quien esté a punto de lograr el bono Flip 7 (+15 pts)."
+      },
+      {
+        "id": "f7-flip3",
+        "name": "Flip Three (Levanta 3)",
+        "badge": "Riesgo",
+        "color": "#F97316",
+        "motif": "draw2",
+        "image": null,
+        "short_effect": "El jugador elegido debe destapar 3 cartas seguidas sin poder plantarse entre medias.",
+        "detail_example": "Úsala contra un rival cargado de cartas para forzar que repita número y puntúe 0."
+      },
+      {
+        "id": "f7-mult",
+        "name": "Modificadores ×2 y +2..+10",
+        "badge": "Bono",
+        "color": "#EAB308",
+        "motif": "bonus",
+        "image": null,
+        "short_effect": "Duplican tus cartas numéricas (×2) o suman puntos fijos extra si no te pasas.",
+        "detail_example": "No cuentan para el límite de 7 números distintos ni hacen explotar por duplicado."
       }
     ]
   },
@@ -234,7 +304,11 @@
         "name": "UNO",
         "reason": "Partidas dinámicas con cortes y cambios de ritmo."
       }
-    ]
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": []
   },
   {
     "name": "UNO",
@@ -302,6 +376,61 @@
       {
         "name": "Virus!",
         "reason": "Interacción directa y bloqueos entre jugadores."
+      }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "uno-skip",
+        "name": "Bloqueo (Salta turno)",
+        "badge": "Acción",
+        "color": "#EF4444",
+        "motif": "skip",
+        "image": null,
+        "short_effect": "El siguiente jugador pierde su turno inmediatamente.",
+        "detail_example": "Solo puede jugarse sobre una carta del mismo color o sobre otro Bloqueo. Al final de la ronda suma 20 puntos si alguien se la queda en la mano."
+      },
+      {
+        "id": "uno-reverse",
+        "name": "Cambio de sentido",
+        "badge": "Acción",
+        "color": "#3B82F6",
+        "motif": "reverse",
+        "image": null,
+        "short_effect": "Invierte la dirección de juego en la mesa (horario ↔ antihorario).",
+        "detail_example": "En partidas de 2 jugadores funciona exactamente igual que una carta de Bloqueo: te vuelve a tocar a ti. Vale 20 puntos al cerrar ronda."
+      },
+      {
+        "id": "uno-draw2",
+        "name": "Chúpate 2 (+2)",
+        "badge": "Ataque",
+        "color": "#10B981",
+        "motif": "draw2",
+        "image": null,
+        "short_effect": "El siguiente jugador roba 2 cartas del mazo y pierde su turno.",
+        "detail_example": "Según reglas oficiales Mattel no se apilan +2 sobre +2 (salvo regla casera pactada antes de empezar). Vale 20 puntos en el recuento."
+      },
+      {
+        "id": "uno-wild",
+        "name": "Comodín Cambio de color",
+        "badge": "Comodín",
+        "color": "#8B5CF6",
+        "motif": "wild",
+        "image": null,
+        "short_effect": "Juégala en cualquier turno y elige el color que continúa.",
+        "detail_example": "Puedes jugarla aunque tengas cartas del color actual en tu mano. Vale 50 puntos si queda en mano al final."
+      },
+      {
+        "id": "uno-wild4",
+        "name": "Comodín +4",
+        "badge": "Comodín Letal",
+        "color": "#18181B",
+        "motif": "wild4",
+        "image": null,
+        "short_effect": "Eliges nuevo color y el siguiente jugador roba 4 cartas y pierde turno.",
+        "detail_example": "Regla del desafío: legalmente solo puedes tirarla si NO tienes ninguna carta del color activo en mesa. El afectado puede desafiarte: si mentías, robas tú las 4; si era legal, él roba 6. Vale 50 puntos."
       }
     ]
   },
@@ -374,6 +503,51 @@
         "name": "Trio",
         "reason": "Comunicación y deducción ligera en mesa."
       }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "unot-pass",
+        "name": "Pasar carta al compañero",
+        "badge": "Equipo",
+        "color": "#06B6D4",
+        "motif": "swap",
+        "image": null,
+        "short_effect": "Entregas 1 carta de tu mano boca abajo a tu pareja de equipo.",
+        "detail_example": "Ideal para pasarle un comodín o quitarte tu penúltima carta ayudando a que tu compañero cierre la mano."
+      },
+      {
+        "id": "unot-wild-team",
+        "name": "Comodín Juego en Equipo",
+        "badge": "Comodín",
+        "color": "#8B5CF6",
+        "motif": "wild",
+        "image": null,
+        "short_effect": "Eliges el color activo y puedes ceder el turno directamente a tu pareja.",
+        "detail_example": "Permite saltar al rival intermedio para que tire tu compañero si está a punto de cerrar."
+      },
+      {
+        "id": "unot-draw2",
+        "name": "Roba 2 (+2)",
+        "badge": "Ataque",
+        "color": "#F59E0B",
+        "motif": "draw2",
+        "image": null,
+        "short_effect": "El siguiente jugador roba 2 cartas y pierde su turno.",
+        "detail_example": "Úsala fijándote en si a continuación va un rival o tu propia pareja."
+      },
+      {
+        "id": "unot-wild4",
+        "name": "Comodín +4",
+        "badge": "Ataque",
+        "color": "#18181B",
+        "motif": "wild4",
+        "image": null,
+        "short_effect": "Cambia el color activo y hace robar 4 cartas al siguiente jugador.",
+        "detail_example": "Vale 50 puntos en el recuento final de la pareja."
+      }
     ]
   },
   {
@@ -442,6 +616,61 @@
       {
         "name": "Love Letter",
         "reason": "Eliminación ágil con rondas cortas."
+      }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "vir-organ",
+        "name": "Órgano Sano (+ Multicolor)",
+        "badge": "Cuerpo",
+        "color": "#10B981",
+        "motif": "organ",
+        "image": null,
+        "short_effect": "Bájalo frente a ti: reúne 4 órganos sanos de distinto color para ganar.",
+        "detail_example": "No puedes tener dos órganos del mismo color en tu cuerpo (salvo el Órgano Multicolor, que actúa de comodín pero puede ser infectado por cualquier color)."
+      },
+      {
+        "id": "vir-virus",
+        "name": "Virus",
+        "badge": "Ataque",
+        "color": "#EF4444",
+        "motif": "virus",
+        "image": null,
+        "short_effect": "Infecta un órgano rival del mismo color, destruye una vacuna o extirpa un órgano ya infectado.",
+        "detail_example": "1 Virus = órgano infectado. 2º Virus sobre órgano infectado = el órgano se destruye al descarte. 1 Virus sobre órgano vacunado = destruye la medicina."
+      },
+      {
+        "id": "vir-med",
+        "name": "Medicina",
+        "badge": "Defensa",
+        "color": "#3B82F6",
+        "motif": "medicine",
+        "image": null,
+        "short_effect": "Cura un virus de tu órgano, lo vacuna (1 medicina) o lo inmuniza para siempre (2 medicinas).",
+        "detail_example": "Con 2 medicinas queda INMUNIZADO: ningún virus ni tratamiento rival podrá tocarlo jamás."
+      },
+      {
+        "id": "vir-steal",
+        "name": "Ladrón de Órganos",
+        "badge": "Tratamiento",
+        "color": "#A855F7",
+        "motif": "steal",
+        "image": null,
+        "short_effect": "Roba un órgano (no inmunizado) de un rival para tu cuerpo si no tienes ya ese color.",
+        "detail_example": "Puedes robar órganos sanos, vacunados o infectados."
+      },
+      {
+        "id": "vir-transplant",
+        "name": "Trasplante / Error Médico / Contagio",
+        "badge": "Tratamiento",
+        "color": "#F59E0B",
+        "motif": "swap",
+        "image": null,
+        "short_effect": "Intercambia 1 órgano (Trasplante), cuerpos enteros (Error Médico) o pasa tus virus (Contagio).",
+        "detail_example": "Error Médico intercambia absolutamente TODOS los órganos entre dos jugadores, incluidos los inmunizados."
       }
     ]
   },
@@ -515,7 +744,11 @@
         "name": "Sushi Go!",
         "reason": "Rondas cortas ideales para abrir la noche."
       }
-    ]
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": []
   },
   {
     "name": "Trio",
@@ -585,7 +818,11 @@
         "name": "6 Nimmt!",
         "reason": "Cálculo ligero y partidas ágiles."
       }
-    ]
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": []
   },
   {
     "name": "Sushi Go!",
@@ -657,6 +894,31 @@
       {
         "name": "Flip 7",
         "reason": "Decisiones rápidas de riesgo y recompensa."
+      }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "sg-wasabi",
+        "name": "Wasabi + Nigiri (×3)",
+        "badge": "Combo",
+        "color": "#10B981",
+        "motif": "bonus",
+        "image": null,
+        "short_effect": "El primer Nigiri colocado sobre un Wasabi libre triplica sus puntos.",
+        "detail_example": "Nigiri de Calamar (3) sobre Wasabi = 9 puntos."
+      },
+      {
+        "id": "sg-chopsticks",
+        "name": "Palillos y Pudin",
+        "badge": "Táctica",
+        "color": "#EC4899",
+        "motif": "swap",
+        "image": null,
+        "short_effect": "Palillos: quédate 2 cartas en un turno futuro. Pudin: puntúa al final de la 3ª ronda (+6 / −6).",
+        "detail_example": "No descartes los Pudines entre rondas."
       }
     ]
   },
@@ -731,7 +993,11 @@
         "name": "Cabo",
         "reason": "Gestión de números bajos para evitar sustos."
       }
-    ]
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": []
   },
   {
     "name": "Love Letter",
@@ -809,6 +1075,51 @@
         "name": "Virus!",
         "reason": "Piques directos en pocos minutos."
       }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "ll-guard",
+        "name": "1 · Guardia / 0 · Espía",
+        "badge": "Deducción",
+        "color": "#EF4444",
+        "motif": "attack",
+        "image": null,
+        "short_effect": "Guardia: adivina la carta de un rival (no Guardia) para eliminarlo.",
+        "detail_example": "Espía (0): da 1 ficha extra si al final eres el único vivo que jugó/descartó un Espía."
+      },
+      {
+        "id": "ll-priest-baron",
+        "name": "2 · Sacerdote y 3 · Barón",
+        "badge": "Duelo",
+        "color": "#F59E0B",
+        "motif": "peek",
+        "image": null,
+        "short_effect": "Sacerdote: mira la mano rival. Barón: comparáis manos; la más baja queda eliminada.",
+        "detail_example": "En empate con el Barón nadie cae."
+      },
+      {
+        "id": "ll-handmaid-prince",
+        "name": "4 · Doncella y 5 · Príncipe",
+        "badge": "Control",
+        "color": "#10B981",
+        "motif": "shield",
+        "image": null,
+        "short_effect": "Doncella: inmune 1 vuelta. Príncipe: obliga a descartar la mano y robar nueva.",
+        "detail_example": "Si el Príncipe hace descartar la Princesa (8), ese jugador queda eliminado."
+      },
+      {
+        "id": "ll-king-princess",
+        "name": "6 · Rey, 7 · Condesa, 8 · Princesa",
+        "badge": "Corte",
+        "color": "#8B5CF6",
+        "motif": "king",
+        "image": null,
+        "short_effect": "Rey: cambia mano. Condesa: obligatoria con Rey/Príncipe. Princesa: si la descartas, pierdes.",
+        "detail_example": "La Princesa gana cualquier desempate final al ser el valor 8."
+      }
     ]
   },
   {
@@ -874,7 +1185,11 @@
         "name": "Skyjo",
         "reason": "Minimizar puntos ronda a ronda."
       }
-    ]
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": []
   },
   {
     "name": "Cabo",
@@ -942,6 +1257,41 @@
       {
         "name": "Love Letter",
         "reason": "Tensión hasta el último turno."
+      }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "cabo-78",
+        "name": "7 y 8 · Peek (Espiar propia)",
+        "badge": "Habilidad",
+        "color": "#3B82F6",
+        "motif": "peek",
+        "image": null,
+        "short_effect": "Al descartarla recién robada del mazo, mira en secreto 1 de tus cartas.",
+        "detail_example": "Solo funciona si la acabas de robar del mazo central."
+      },
+      {
+        "id": "cabo-910",
+        "name": "9 y 10 · Spy (Espiar rival)",
+        "badge": "Habilidad",
+        "color": "#8B5CF6",
+        "motif": "peek",
+        "image": null,
+        "short_effect": "Al descartarla desde el mazo, mira en secreto 1 carta de cualquier rival.",
+        "detail_example": "Localiza los 0 y 1 rivales para robárselos después."
+      },
+      {
+        "id": "cabo-1112",
+        "name": "11 y 12 · Swap (Intercambio)",
+        "badge": "Habilidad",
+        "color": "#F59E0B",
+        "motif": "swap",
+        "image": null,
+        "short_effect": "Al descartarla desde el mazo, cambia 1 carta tuya por 1 de un rival sin mirarlas.",
+        "detail_example": "Cambia tus cartas altas conocidas por el 0 que espiaste a un rival."
       }
     ]
   },
@@ -1013,6 +1363,61 @@
       {
         "name": "Pili Pili",
         "reason": "Ritmo rápido para grupos."
+      }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "ek-bomb",
+        "name": "Exploding Kitten (Bomba)",
+        "badge": "Mortal",
+        "color": "#DC2626",
+        "motif": "bomb",
+        "image": null,
+        "short_effect": "Si la robas y no tienes Desactivación, explotas y quedas eliminado.",
+        "detail_example": "Muéstrala inmediatamente. Solo una carta de Desactivación evita tu eliminación."
+      },
+      {
+        "id": "ek-defuse",
+        "name": "Desactivación (Defuse)",
+        "badge": "Salvavidas",
+        "color": "#10B981",
+        "motif": "defuse",
+        "image": null,
+        "short_effect": "Anula la bomba recién robada y escóndela en secreto donde quieras del mazo.",
+        "detail_example": "Coloca el Exploding Kitten boca abajo en la posición exacta del mazo que prefieras sin que los demás lo vean."
+      },
+      {
+        "id": "ek-nope",
+        "name": "Nope («Va a ser que no»)",
+        "badge": "Interrupción",
+        "color": "#6366F1",
+        "motif": "nope",
+        "image": null,
+        "short_effect": "Cancela al instante cualquier acción o combo rival (incluso fuera de tu turno).",
+        "detail_example": "No cancela Bomba ni Desactivación. Un segundo Nope encima reactiva la jugada («¡Pues sí!»)."
+      },
+      {
+        "id": "ek-attack",
+        "name": "Ataque (2 turnos)",
+        "badge": "Ataque",
+        "color": "#F97316",
+        "motif": "attack",
+        "image": null,
+        "short_effect": "Terminas tu turno sin robar y obligas al siguiente jugador a jugar 2 turnos seguidos.",
+        "detail_example": "Si responde con otro Ataque, los turnos pendientes se suman y pasan al siguiente jugador."
+      },
+      {
+        "id": "ek-peek",
+        "name": "Ver el Futuro / Barajar / Saltar",
+        "badge": "Táctica",
+        "color": "#EC4899",
+        "motif": "peek",
+        "image": null,
+        "short_effect": "Espía en secreto las 3 primeras cartas del mazo, mézclalo o termina sin robar.",
+        "detail_example": "Si ves una bomba arriba con Ver el Futuro, usa Saltar o Barajar para esquivarla."
       }
     ]
   },
@@ -1093,7 +1498,11 @@
         "name": "Generala",
         "reason": "Cubilete y puntuación por categorías."
       }
-    ]
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": []
   },
   {
     "name": "Dominó",
@@ -1163,7 +1572,11 @@
         "name": "UNO",
         "reason": "Alternativa rápida de mesa."
       }
-    ]
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": []
   },
   {
     "name": "Exploding Minions",
@@ -1237,6 +1650,61 @@
       {
         "name": "UNO",
         "reason": "Alternativa rápida de mesa."
+      }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "em-bomb",
+        "name": "Exploding Minion (Bomba)",
+        "badge": "Mortal",
+        "color": "#DC2626",
+        "motif": "bomb",
+        "image": null,
+        "short_effect": "Si la robas sin Desactivación, explotas y sales de la ronda.",
+        "detail_example": "Con una Desactivación sobrevives y vuelves a meter la bomba en secreto en el punto del mazo que elijas."
+      },
+      {
+        "id": "em-defuse",
+        "name": "Desactivación (Defuse)",
+        "badge": "Salvavidas",
+        "color": "#10B981",
+        "motif": "defuse",
+        "image": null,
+        "short_effect": "Desactiva la bomba y escóndela en secreto en cualquier lugar del mazo.",
+        "detail_example": "Puedes dejarla arriba del todo como trampa para el siguiente turno."
+      },
+      {
+        "id": "em-clone",
+        "name": "Clon (Clone)",
+        "badge": "Comodín",
+        "color": "#F59E0B",
+        "motif": "swap",
+        "image": null,
+        "short_effect": "Copia exactamente el efecto de la carta que esté justo debajo en el descarte.",
+        "detail_example": "Exclusiva de Exploding Minions: repite Ataques, Ver el Futuro o Saltar recién jugados (no copia Desactivación)."
+      },
+      {
+        "id": "em-attack",
+        "name": "Ataque (×2 / ×3 turnos)",
+        "badge": "Ataque",
+        "color": "#F97316",
+        "motif": "attack",
+        "image": null,
+        "short_effect": "Terminas sin robar y pasas múltiples turnos obligatorios al siguiente jugador.",
+        "detail_example": "Los ataques encadenados acumulan sus turnos sobre la siguiente víctima."
+      },
+      {
+        "id": "em-nope",
+        "name": "Va a ser que no (Nope)",
+        "badge": "Interrupción",
+        "color": "#6366F1",
+        "motif": "nope",
+        "image": null,
+        "short_effect": "Anula cualquier carta o combo al instante (salvo Bomba o Desactivación).",
+        "detail_example": "Puede contrarrestarse tirando otro «Va a ser que no» encima."
       }
     ]
   },
@@ -1314,7 +1782,11 @@
         "name": "UNO",
         "reason": "Alternativa rápida de mesa."
       }
-    ]
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": []
   },
   {
     "name": "Skull King",
@@ -1388,6 +1860,51 @@
       {
         "name": "UNO",
         "reason": "Alternativa rápida de mesa."
+      }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "sk-king",
+        "name": "Skull King",
+        "badge": "Jefe Supremo",
+        "color": "#18181B",
+        "motif": "king",
+        "image": null,
+        "short_effect": "Vence a todas las cartas numeradas y a todos los Piratas (+30 pts por Pirata capturado).",
+        "detail_example": "Su única debilidad es la Sirena: si hay una Sirena en la misma baza, ella captura al Skull King."
+      },
+      {
+        "id": "sk-pirate",
+        "name": "Piratas",
+        "badge": "Triunfo Alto",
+        "color": "#DC2626",
+        "motif": "pirate",
+        "image": null,
+        "short_effect": "Ganan a todas las cartas numeradas (incluso triunfos negros) y a las Sirenas.",
+        "detail_example": "Si se juegan varios Piratas y no salen ni Skull King ni Sirena que lo cace, gana el primer Pirata jugado."
+      },
+      {
+        "id": "sk-mermaid",
+        "name": "Sirena",
+        "badge": "Cazadora",
+        "color": "#06B6D4",
+        "motif": "mermaid",
+        "image": null,
+        "short_effect": "Gana a las numeradas y captura al Skull King (+40 pts de bono si aciertas tu apuesta).",
+        "detail_example": "Si coinciden Pirata + Sirena + Skull King en la misma baza, ¡gana siempre la Sirena!"
+      },
+      {
+        "id": "sk-escape",
+        "name": "Bandera Blanca y Tigresa",
+        "badge": "Evasión",
+        "color": "#64748B",
+        "motif": "shield",
+        "image": null,
+        "short_effect": "Bandera Blanca pierde siempre la baza. Tigresa se declara al bajarla como Pirata o Bandera Blanca.",
+        "detail_example": "Clave para clavar apuestas de 0 bazas cuando tienes cartas altas."
       }
     ]
   },
@@ -1463,6 +1980,31 @@
       {
         "name": "UNO",
         "reason": "Alternativa rápida de mesa."
+      }
+    ],
+    "rules_pdf_url": "",
+    "rules_pdf_text": "",
+    "local_pdf_name": null,
+    "special_cards": [
+      {
+        "id": "zk-zombie",
+        "name": "Zombie Kitten",
+        "badge": "Resurrección",
+        "color": "#84CC16",
+        "motif": "defuse",
+        "image": null,
+        "short_effect": "Desactiva tu bomba y revive a un jugador eliminado devolviéndolo a la partida.",
+        "detail_example": "Si hay jugadores muertos, eliges a uno para revivirlo y escondéis las bombas de nuevo en el mazo."
+      },
+      {
+        "id": "zk-dead",
+        "name": "Cartas «Ahora» desde la tumba",
+        "badge": "No-Muerto",
+        "color": "#A855F7",
+        "motif": "nope",
+        "image": null,
+        "short_effect": "Los jugadores eliminados conservan sus cartas y pueden jugar acciones «Ahora» estando muertos.",
+        "detail_example": "Permite influir en la mesa esperando que alguien juegue un Zombie Kitten y te reviva."
       }
     ]
   }

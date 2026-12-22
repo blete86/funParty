@@ -9,6 +9,7 @@ import { applyLayoutModeOrientation, useDisplayPrefs, type LayoutMode } from '..
 import { saveAppearance, useAppearance } from '../lib/themes';
 import { useTvRemoteNavigation } from '../lib/tvRemote';
 import { cn } from '../lib/utils';
+import { APP_VERSION } from '../lib/version';
 import { BrandLogo } from './BrandLogo';
 import { VoiceButton } from './VoiceButton';
 
@@ -215,6 +216,7 @@ export function AppShell() {
                 <NavLink to="/" className="flex shrink-0 items-center gap-2.5">
                   <BrandLogo size={isTv ? 'md' : 'sm'} />
                   <span className="hidden text-base font-black tracking-tight text-zinc-50 sm:inline">Fun Party</span>
+                <span className="hidden rounded-md border border-line bg-surface-2/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-400 md:inline">v{APP_VERSION}</span>
                 </NavLink>
 
                 <nav className="no-scrollbar flex items-center gap-1 overflow-x-auto py-0.5">
@@ -305,6 +307,7 @@ export function AppShell() {
               </nav>
 
               <div className="flex shrink-0 flex-col items-center gap-1.5">
+                <span className="font-mono text-[10px] font-bold text-zinc-500">v{APP_VERSION}</span>
                 <div className="flex items-center justify-center gap-1.5">
                   <CloudSyncButton compact />
                   <QuickSchemeButton compact />

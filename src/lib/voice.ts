@@ -27,6 +27,7 @@ export type VoiceCommand =
   | { type: 'score'; game: Game | null; playerText: string; value: number }
   | { type: 'score_all'; game: Game | null; value: number }
   | { type: 'score_multi'; game: Game | null; playerTexts: string[]; value: number }
+  | { type: 'rule_question'; game: Game | null; gameHint: string | null; question: string }
   | { type: 'unknown'; text: string };
 
 const UNITS: Record<string, number> = {
@@ -431,6 +432,56 @@ export function parseCommand(
 
   const disabled = new Set<BuiltinCommandId>(userConfig?.disabledBuiltins ?? []);
   const allow = (id: BuiltinCommandId) => !disabled.has(id);
+
+  // 0) Consultas de reglamento a la IA: «Duda: ...» o «En [el juego] XXXX: ...»
+  if (allow('rule_question')) {
+    const dudaMatch = cleanedWake.match(/^(?:duda|pregunta(?:\s+de\s+reglas)?)(?:\s+(?:en|de|sobre)(?:\s+el\s+juego)?\s+([^:,?¿]+))?\s*[:,]?\s*(.+)$/i);
+    if (dudaMatch && dudaMatch[2]?.trim().length >= 3) {
+      const hint = dudaMatch[1]?.trim() || null;
+      const foundG = hint ? findGameInText(norm(hint), games)?.game ?? matchName(hint, games) : null;
+      return {
+        type: 'rule_question',
+        game: foundG,
+        gameHint: hint,
+        question: dudaMatch[2].trim(),
+      };
+    }
+
+    const enElJuegoMatch = cleanedWake.match(/^en\s+el\s+juego\s+([^:,?¿]+?)\s*(?:[:,]\s*|\s+(?=¿|que\b|qué\b|como\b|cómo\b|cuando\b|cuándo\b|puedo\b|se\s+puede\b|cuantas\b|cuántas\b|cuantos\b|cuántos\b|quien\b|quién\b|vale\b))(.+)$/i);
+    if (enElJuegoMatch && enElJuegoMatch[2]?.trim().length >= 3) {
+      const hint = enElJuegoMatch[1].trim();
+      const foundG = findGameInText(norm(hint), games)?.game ?? matchName(hint, games);
+      return {
+        type: 'rule_question',
+        game: foundG,
+        gameHint: hint,
+        question: enElJuegoMatch[2].trim(),
+      };
+    }
+
+    // Variante corta: «En <JuegoExistente>, ¿...?» (solo si el nombre tras "En" coincide con un juego del catálogo y la segunda parte es una pregunta de reglas, no "cuántos puntos faltan/lleva")
+    const enShortMatch = cleanedWake.match(/^en\s+([^:,?¿]{2,40}?)\s*(?:[:,]\s*|\s+¿)(.+)$/i);
+    if (enShortMatch) {
+      const hint = enShortMatch[1].trim();
+      const qBody = enShortMatch[2].trim();
+      const qNorm = norm(qBody);
+      const isScoreStatusQuery = /\b(cuantos?\s+puntos?\s+(?:faltan|lleva|tiene)|quien\s+va\s+(?:ganando|perdiendo)|a\s+quien\s+le\s+toca)\b/.test(qNorm);
+      if (!isScoreStatusQuery) {
+        const exactG = games.find(
+          (g) => norm(g.name) === norm(hint) || g.aliases.some((a) => norm(a) === norm(hint)),
+        );
+        if (exactG && qBody.length >= 4) {
+          return {
+            type: 'rule_question',
+            game: exactG,
+            gameHint: hint,
+            question: qBody,
+          };
+        }
+      }
+    }
+  }
+
 
   if (allow('undo') && /^(deshac|deshaz|borra (la )?ultima|anula (la )?ultima)/.test(t)) {
     return { type: 'undo' };
