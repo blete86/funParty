@@ -4,7 +4,11 @@ export type Collection = 'games' | 'players' | 'matches';
 export interface Repo {
   all<T>(table: Collection): T[];
   get<T>(table: Collection, id: string): T | null;
-  put<T extends { id: string; created_at?: string }>(table: Collection, doc: T): void;
+  put<T extends { id: string; created_at?: string; updated_at?: string }>(
+    table: Collection,
+    doc: T,
+    opts?: { preserveTimestamp?: boolean },
+  ): void;
   delete(table: Collection, id: string): boolean;
   getSetting(key: string): string | null;
   setSetting(key: string, value: string | null, opts?: { silent?: boolean }): void;

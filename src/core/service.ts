@@ -108,6 +108,27 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
         });
         repo.setSetting('__migrated_special_cards_v1', '1', { silent: true });
       }
+      // Insertar juegos nuevos del catálogo oficial (ej. Jungo) si aún no existían en la base local, sin tocar los existentes
+      const currentByNorm = new Set(repo.all<GameDoc>('games').map((x) => norm(x.name)));
+      for (const sg of seedGames()) {
+        if (!repo.get<GameDoc>('games', sg.id) && !currentByNorm.has(norm(sg.name))) {
+          repo.put('games', { ...sg, updated_at: sg.updated_at ?? epochIso }, { preserveTimestamp: true });
+        }
+      }
+      const domRecoveryDone = repo.getSetting('__recovered_domino_logo_v461');
+      if (!domRecoveryDone) {
+        const domSeed = seedGames().find((s) => s.id === 'domino');
+        const domCur = repo.get<GameDoc>('games', 'domino');
+        if (domSeed?.image_url && domCur && !domCur.image_url?.startsWith('data:')) {
+          const mergedImgs = Array.from(new Set([domSeed.image_url, ...(domCur.images ?? [])]));
+          repo.put(
+            'games',
+            { ...domCur, image_url: domSeed.image_url, images: mergedImgs, updated_at: domCur.updated_at ?? epochIso },
+            { preserveTimestamp: true },
+          );
+        }
+        repo.setSetting('__recovered_domino_logo_v461', '1', { silent: true });
+      }
       // Reparar colores oscuros sin alterar la fecha de edición del usuario (preserveTimestamp: true)
       for (const g of repo.all<GameDoc>('games')) {
         const fixedColor = ensureVibrantGameColor(g.color, g.name);

@@ -16,6 +16,7 @@ import { logDiag } from './diagnostics';
 import { getBackup } from './local/backup';
 import { onLocalRepoMutated, type TombstonesMap, type VaultDatabaseSnapshot } from './local/localRepo';
 import { exportSyncablePdfsBundle, importSyncablePdfsBundle, type SyncedGamePdfItem } from './pdfStore';
+import { getLatestLocalPreSyncMeta, loadLatestLocalPreSyncPayload, saveLocalPreSyncSnapshot, type LocalSafetyMeta } from './syncSafetyDb';
 import { exportAppearanceForSync, importAppearanceFromSync, type BrandAppearanceState } from './themes';
 import { getCleanWorkerBaseUrl, setStoredWorkerBaseUrl } from './workerUrl';
 
@@ -28,7 +29,7 @@ const SYNC_KEYS = {
   PASS: 'funparty.cloud.master_pass.v1',
   REMEMBER: 'funparty.cloud.remember_pass.v1',
   INC_APIS: 'funparty.cloud.include_apis.v1',
-  AUTO_SYNC: 'funparty.cloud.auto_sync.v1',
+  AUTO_SYNC: 'funparty.cloud.auto_sync.v2',
   LAST_SYNC: 'funparty.cloud.last_sync_iso.v1',
 };
 
@@ -108,7 +109,8 @@ export function loadCloudCredentials(): CloudCredentials {
     const incRaw = localStorage.getItem(SYNC_KEYS.INC_APIS);
     const includeApis = incRaw === null ? true : incRaw === '1';
     const autoRaw = localStorage.getItem(SYNC_KEYS.AUTO_SYNC);
-    const autoSync = autoRaw === null ? true : autoRaw === '1';
+    // Desactivado por defecto en v4.6.1 para que nunca sincronice silenciosamente al abrir sin permiso expreso
+    const autoSync = autoRaw === '1';
     const syncToken = (localStorage.getItem(SYNC_KEYS.TOKEN) || '').trim();
     const storedPass = rememberMaster ? localStorage.getItem(SYNC_KEYS.PASS) || '' : '';
     const masterPass = sessionMasterPass || storedPass;
@@ -130,7 +132,7 @@ export function loadCloudCredentials(): CloudCredentials {
       masterPass: sessionMasterPass || '',
       rememberMaster: true,
       includeApis: true,
-      autoSync: true,
+      autoSync: false,
       lastSyncIso: '',
     };
   }
@@ -152,7 +154,7 @@ export function saveCloudCredentials(input: {
 
     const remember = input.rememberMaster !== false;
     const incApis = input.includeApis !== false;
-    const auto = input.autoSync !== false;
+    const auto = Boolean(input.autoSync);
     localStorage.setItem(SYNC_KEYS.REMEMBER, remember ? '1' : '0');
     localStorage.setItem(SYNC_KEYS.INC_APIS, incApis ? '1' : '0');
     localStorage.setItem(SYNC_KEYS.AUTO_SYNC, auto ? '1' : '0');
@@ -356,6 +358,23 @@ function mergeSpecialCardsSmart(newerCards?: SpecialCard[], olderCards?: Special
   });
 }
 
+function gameRichnessScore(g: GameDoc): number {
+  let score = 0;
+  const seed = SEED_BY_ID.get(g.id);
+  const seedImgs = new Set(seed?.images ?? []);
+  if (g.image_url && g.image_url !== seed?.image_url) score += g.image_url.startsWith('data:') ? 6 : 4;
+  for (const im of g.images ?? []) {
+    if (!seedImgs.has(im)) score += im.startsWith('data:') ? 4 : 2;
+  }
+  for (const sc of g.special_cards ?? []) {
+    score += 1;
+    if (sc.image) score += 3;
+  }
+  if (g.rules_pdf_url?.trim()) score += 3;
+  if (g.rules_pdf_text?.trim()) score += 3;
+  return score;
+}
+
 function mergeTwoGameDocs(l: GameDoc, r: GameDoc): GameDoc {
   const lCustom = hasUserCustomizationsOverSeed(l);
   const rCustom = hasUserCustomizationsOverSeed(r);
@@ -371,30 +390,52 @@ function mergeTwoGameDocs(l: GameDoc, r: GameDoc): GameDoc {
   } else {
     const lTs = docTs(l);
     const rTs = docTs(r);
-    newer = rTs >= lTs ? r : l;
-    older = rTs >= lTs ? l : r;
+    if (Math.abs(rTs - lTs) < 2000) {
+      const rRich = gameRichnessScore(r) >= gameRichnessScore(l);
+      newer = rRich ? r : l;
+      older = rRich ? l : r;
+    } else {
+      newer = rTs > lTs ? r : l;
+      older = rTs > lTs ? l : r;
+    }
   }
 
-  const authoritativeImages =
-    Array.isArray(newer.images) && (newer.images.length > 0 || !older.images?.length || hasUserCustomizationsOverSeed(newer))
-      ? newer.images
-      : (older.images ?? []);
+  // Protección anti-regresión en modo Fusión: preservar cualquier foto subida en local (data:image/...) o portada personalizada
+  // que existiera en `older` para que una sincronización cruzada nunca borre fotos trabajadas en otro dispositivo.
+  const seed = SEED_BY_ID.get(newer.id);
+  const newerImgs = Array.isArray(newer.images) ? newer.images : [];
+  const olderImgs = Array.isArray(older.images) ? older.images : [];
+  const olderCustomUploads = olderImgs.filter(
+    (u) => u.startsWith('data:') || (seed && !(seed.images ?? []).includes(u)),
+  );
+  const authoritativeImages = Array.from(new Set([...newerImgs, ...olderCustomUploads]));
 
-  const authoritativeCover =
-    newer.image_url !== undefined && (newer.image_url !== null || authoritativeImages.length === 0)
-      ? newer.image_url
-      : (older.image_url ?? authoritativeImages[0] ?? null);
+  let authoritativeCover = newer.image_url ?? older.image_url ?? authoritativeImages[0] ?? null;
+  // Si `newer` aún tenía la portada de fábrica pero `older` tenía una portada personalizada (ej. foto subida), conservar la personalizada
+  if (
+    seed &&
+    newer.image_url === seed.image_url &&
+    older.image_url &&
+    older.image_url !== seed.image_url
+  ) {
+    authoritativeCover = older.image_url;
+  }
+
+  // En cartas especiales, unir cartas adicionales que hubiera creado `older` sin perder el orden ni ediciones de `newer`
+  const baseCards = mergeSpecialCardsSmart(newer.special_cards, older.special_cards);
+  const baseCardIds = new Set(baseCards.map((c) => c.id));
+  const extraOlderCards = (older.special_cards ?? []).filter((c) => !baseCardIds.has(c.id));
 
   return {
     ...older,
     ...newer,
     images: authoritativeImages,
     image_url: authoritativeCover,
-    special_cards: mergeSpecialCardsSmart(newer.special_cards, older.special_cards),
+    special_cards: [...baseCards, ...extraOlderCards],
     rules_pdf_url: newer.rules_pdf_url || older.rules_pdf_url || '',
     rules_pdf_text: newer.rules_pdf_text || older.rules_pdf_text || '',
     local_pdf_name: newer.local_pdf_name ?? older.local_pdf_name ?? null,
-    updated_at: new Date(Math.max(docTs(l), docTs(r), Date.now())).toISOString(),
+    updated_at: new Date(Math.max(docTs(l), docTs(r))).toISOString(),
   };
 }
 
@@ -749,6 +790,8 @@ export async function runEncryptedCloudSync(
     const remoteSnap = await decryptVaultEnvelope(getData.envelope, masterPass);
 
     if (mode === 'pull' || mode === 'restore-prev') {
+      const preSnap = await buildLocalVaultPayload(includeApis);
+      await saveLocalPreSyncSnapshot(preSnap, mode === 'restore-prev' ? 'Antes de restaurar copia _prev' : 'Antes de descargar desde la nube');
       await applyVaultPayloadToLocal(remoteSnap, includeApis, true);
       await onRefreshQueries?.();
       localStorage.setItem(SYNC_KEYS.LAST_SYNC, new Date().toISOString());
@@ -758,8 +801,9 @@ export async function runEncryptedCloudSync(
         : `⬇️ Todo descargado desde la nube (${remoteSnap.games.length} juegos con portadas/cartas · ${remoteSnap.players.length} jugadores · ${remoteSnap.matches.length} partidas).`;
     }
 
-    // Modo 'merge': fusión bidireccional inteligente + subida re-cifrada
+    // Modo 'merge': guardamos SIEMPRE copia de rescate local en este dispositivo antes de tocar nada
     const localSnap = await buildLocalVaultPayload(includeApis);
+    await saveLocalPreSyncSnapshot(localSnap, 'Antes de sincronización (fusión)');
     const { merged, summary } = smartMergeFunPartySnapshots(localSnap, remoteSnap);
 
     await applyVaultPayloadToLocal(merged, includeApis, false);
@@ -822,6 +866,7 @@ export function initAutomaticCloudSync(onSyncedRefresh: () => Promise<unknown> |
     if (lastTs > 0 && Date.now() - lastTs < minStaleMs) return;
     lastAutoSyncTs = Date.now();
     try {
+      // Con el nuevo merge anti-regresión + copia local previa en fun-party-safety, ninguna foto o carta local se pierde jamás
       await runEncryptedCloudSync('merge', undefined, onSyncedRefresh);
     } catch {
       // silencioso
@@ -835,4 +880,23 @@ export function initAutomaticCloudSync(onSyncedRefresh: () => Promise<unknown> |
       void tryPullMergeOnWake(30_000);
     }
   });
+}
+
+
+export { getLatestLocalPreSyncMeta, type LocalSafetyMeta };
+
+/** Restaura instantáneamente el estado exacto que tenía este dispositivo justo antes de la última sincronización. */
+export async function undoLastLocalSync(
+  onRefreshQueries?: () => Promise<unknown> | void,
+): Promise<string> {
+  const saved = await loadLatestLocalPreSyncPayload<VaultPayload>();
+  if (!saved) {
+    throw new Error('Todavía no hay ninguna copia local previa a sincronización en este dispositivo.');
+  }
+  await applyVaultPayloadToLocal(saved.payload, true, true);
+  await onRefreshQueries?.();
+  emitSyncState();
+  const when = new Date(saved.meta.savedAt).toLocaleString('es-ES');
+  logDiag('info', 'sync', 'local-undo:ok', `Restaurada copia local previa (${when})`);
+  return `🛟 Estado local restaurado al momento previo a sincronizar (${when} · ${saved.meta.gamesCount} juegos · ${saved.meta.playersCount} jugadores · ${saved.meta.matchesCount} partidas).`;
 }

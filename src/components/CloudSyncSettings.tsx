@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   History,
+  LifeBuoy,
   Loader2,
   Lock,
   RefreshCw,
@@ -20,6 +21,9 @@ import {
   diagnoseCloudVault,
   FUNPARTY_WORKER_SNIPPET,
   getCloudSyncStatus,
+  getLatestLocalPreSyncMeta,
+  undoLastLocalSync,
+  type LocalSafetyMeta,
   loadCloudCredentials,
   onCloudSyncStateChange,
   runEncryptedCloudSync,
@@ -49,8 +53,15 @@ export function CloudSyncSettings() {
   const [busyMode, setBusyMode] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [syncStatus, setSyncStatus] = useState(() => getCloudSyncStatus());
+  const [safetyMeta, setSafetyMeta] = useState<LocalSafetyMeta | null>(null);
 
-  useEffect(() => onCloudSyncStateChange(setSyncStatus), []);
+  useEffect(() => {
+    void getLatestLocalPreSyncMeta().then(setSafetyMeta);
+    return onCloudSyncStateChange((st) => {
+      setSyncStatus(st);
+      void getLatestLocalPreSyncMeta().then(setSafetyMeta);
+    });
+  }, []);
 
   function persistCurrent() {
     const creds = {
@@ -78,6 +89,32 @@ export function CloudSyncSettings() {
       const msg = await diagnoseCloudVault(creds);
       setStatusMsg({ ok: true, text: msg });
       toast.success('Diagnóstico completado');
+    } catch (e) {
+      const msg = (e as Error).message;
+      setStatusMsg({ ok: false, text: msg });
+      toast.error(msg);
+    } finally {
+      setBusyMode(null);
+    }
+  }
+
+  async function handleLocalUndo() {
+    if (!safetyMeta) return;
+    const ok = await confirm({
+      title: '¿Deshacer la última sincronización en este dispositivo?',
+      description: `Restaurará tus datos locales exactamente a como estaban el ${new Date(safetyMeta.savedAt).toLocaleString('es-ES')} antes de sincronizar (${safetyMeta.gamesCount} juegos, ${safetyMeta.playersCount} jugadores, ${safetyMeta.matchesCount} partidas).`,
+      confirmLabel: 'Restaurar estado local',
+    });
+    if (!ok) return;
+    setBusyMode('local-undo');
+    setStatusMsg(null);
+    try {
+      const msg = await undoLastLocalSync(async () => {
+        window.dispatchEvent(new Event(VOICE_CONFIG_EVENT));
+        await qc.resetQueries();
+      });
+      setStatusMsg({ ok: true, text: msg });
+      toast.success(msg);
     } catch (e) {
       const msg = (e as Error).message;
       setStatusMsg({ ok: false, text: msg });
@@ -192,9 +229,24 @@ export function CloudSyncSettings() {
             <ArrowDownToLine className="size-3.5" /> Descargar
           </Button>
           <Button variant="outline" size="sm" onClick={() => handleSync('restore-prev')} disabled={busy}>
-            <History className="size-3.5" /> Copia previa
+            <History className="size-3.5" /> Nube previa
           </Button>
         </div>
+
+        {safetyMeta && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleLocalUndo()}
+            className="flex w-full items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-left text-xs text-amber-200 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
+          >
+            <span className="flex items-center gap-2 font-semibold">
+              <LifeBuoy className="size-4 shrink-0 text-amber-400" />
+              Deshacer última sincronización local ({new Date(safetyMeta.savedAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })})
+            </span>
+            <span className="shrink-0 font-bold underline">Restaurar</span>
+          </button>
+        )}
 
         {statusMsg && (
           <p
@@ -283,7 +335,7 @@ export function CloudSyncSettings() {
 
         <div className="space-y-2 pt-1 text-xs">
           <label className="flex cursor-pointer items-center justify-between rounded-xl border border-line bg-surface-2/40 px-3 py-2.5">
-            <span>Sincronización automática (al abrir y tras anotar cambios)</span>
+            <span>Sincronización automática en segundo plano (recomendado manual al editar portadas)</span>
             <input
               type="checkbox"
               checked={autoSync}
