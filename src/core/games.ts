@@ -55,7 +55,7 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   if (has('start_scores')) g.start_scores = numMap(body.start_scores);
   if (has('teams')) g.teams = Boolean(body.teams);
   if (has('hidden')) g.hidden = Boolean(body.hidden);
-  if (has('images')) g.images = strList(body.images, 60);
+  if (has('images')) g.images = strList(body.images, 60, 3_000_000);
   if (has('image_url')) g.image_url = str(body.image_url, 3_000_000) || null;
   if (has('bgg_id')) g.bgg_id = int(body.bgg_id);
   if (has('similar_games') && Array.isArray(body.similar_games)) {

@@ -105,6 +105,16 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
           repo.put('games', { ...g, color: fixedColor });
         }
       }
+      // Limpiar automáticamente cualquier imagen data:image/ que quedara truncada a 1000 caracteres en versiones previas
+      for (const g of repo.all<GameDoc>('games')) {
+        const isTruncatedDataUrl = (u: string | null | undefined) =>
+          Boolean(u && u.startsWith('data:image/') && u.length === 1000);
+        if ((g.images ?? []).some(isTruncatedDataUrl) || isTruncatedDataUrl(g.image_url)) {
+          const validImgs = (g.images ?? []).filter((u) => !isTruncatedDataUrl(u));
+          const validCover = isTruncatedDataUrl(g.image_url) ? (validImgs[0] ?? null) : g.image_url;
+          repo.put('games', { ...g, images: validImgs, image_url: validCover });
+        }
+      }
       return false;
     },
 

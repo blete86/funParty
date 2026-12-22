@@ -305,8 +305,17 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                   ) : (
                     <ResilientGameImg
                       src={src}
+                      onLoadSuccess={() => {
+                        if (brokenSet.has(src)) {
+                          setBrokenSet((prev) => {
+                            const next = new Set(prev);
+                            next.delete(src);
+                            return next;
+                          });
+                        }
+                      }}
                       onAllFailed={() => setBrokenSet((prev) => new Set(prev).add(src))}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain p-1"
                     />
                   )}
 

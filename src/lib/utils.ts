@@ -70,20 +70,34 @@ export function alpha(hex: string, a: number) {
 export const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ''));
 
 /** Lee un archivo de imagen como data URL reducida (máx. 1024 px) para guardarla en la ficha. */
-export function imageFileToDataUrl(file: File, max = 1024, quality = 0.85): Promise<string> {
+export function imageFileToDataUrl(file: File, max = 1024, quality = 0.86): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = () => {
-      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const scale = Math.min(1, max / Math.max(img.width, img.height, 1));
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d')!;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/jpeg', quality));
+      // WebP conserva transparencia de PNGs (como logos sin fondo) pesando mucho menos que PNG; si el navegador no codifica WebP, respeta PNG o JPEG
+      const isTransparentCandidate = /png|webp|gif|svg/i.test(file.type) || /\.(png|webp|gif|svg)$/i.test(file.name);
+      const webp = canvas.toDataURL('image/webp', quality);
+      if (webp.startsWith('data:image/webp')) {
+        resolve(webp);
+      } else if (isTransparentCandidate) {
+        resolve(canvas.toDataURL('image/png'));
+      } else {
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      }
     };
-    img.onerror = () => reject(new Error('No se pudo leer la imagen'));
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('No se pudo leer el archivo de imagen'));
+    };
     img.src = url;
   });
 }

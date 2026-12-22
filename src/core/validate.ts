@@ -4,5 +4,5 @@ export const int = (v: unknown, fallback: number | null = null): number | null =
   const n = Number(v);
   return Number.isFinite(n) ? Math.round(n) : fallback;
 };
-export const strList = (v: unknown, maxItems = 40): string[] =>
-  Array.isArray(v) ? v.map((x) => str(x, 1000)).filter(Boolean).slice(0, maxItems) : [];
+export const strList = (v: unknown, maxItems = 40, maxCharLen = 1000): string[] =>
+  Array.isArray(v) ? v.map((x) => str(x, maxCharLen)).filter(Boolean).slice(0, maxItems) : [];

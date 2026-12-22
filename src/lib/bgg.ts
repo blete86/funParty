@@ -66,7 +66,15 @@ export function extractBggId(input: string): number | null {
 }
 
 export function isDirectImageUrl(u: string): boolean {
-  return /^https?:\/\/.+\.(?:jpg|jpeg|png|webp|gif|avif|svg)(?:[?#].*)?$/i.test(u.trim());
+  const s = u.trim();
+  if (/^data:image\//i.test(s)) return true;
+  if (/^https?:\/\/.+\.(?:jpg|jpeg|png|webp|gif|avif|svg)(?:[?#].*)?$/i.test(s)) return true;
+  // URLs directas de imagen sin extensión (.jpg/.png) habituales en Google Imágenes, Googleusercontent, Twitter/X,Unsplash, etc.
+  if (/^https?:\/\/encrypted-tbn\d*\.gstatic\.com\/images\?/i.test(s)) return true;
+  if (/^https?:\/\/lh\d+\.googleusercontent\.com\//i.test(s)) return true;
+  if (/^https?:\/\/pbs\.twimg\.com\/media\//i.test(s)) return true;
+  if (/^https?:\/\/images\.unsplash\.com\/photo-/i.test(s)) return true;
+  return false;
 }
 
 function normTokens(s: string): string[] {
