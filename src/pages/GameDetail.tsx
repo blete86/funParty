@@ -21,7 +21,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { CloudSyncButton, GlobalQuickControls, useIsWideShell } from '../components/AppShell';
+import { GlobalQuickControls, useIsWideShell } from '../components/AppShell';
 import { GameFormDialog } from '../components/GameFormDialog';
 import { GameIcon } from '../components/GameIcon';
 import { ImagesDialog } from '../components/ImagesDialog';
@@ -287,7 +287,7 @@ export default function GameDetail() {
           >
             <ArrowLeft className="size-4" />
           </Link>
-          {!isWideShell ? <GlobalQuickControls compactLayout /> : <CloudSyncButton compact />}
+          {!isWideShell && <GlobalQuickControls compactLayout />}
         </div>
 
         <div className="mt-3.5 flex flex-wrap items-center gap-4 sm:flex-nowrap">

@@ -1,7 +1,7 @@
 import { ChevronRight, Mic, Plus, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CloudSyncButton, GlobalQuickControls, useIsWideShell } from '../components/AppShell';
+import { GlobalQuickControls, useIsWideShell } from '../components/AppShell';
 import { BrandLogo } from '../components/BrandLogo';
 import { GameIcon } from '../components/GameIcon';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -48,7 +48,7 @@ export default function Home() {
         >
           <div className="flex items-start justify-between gap-3">
             <BrandLogo size="lg" />
-            {!isWideShell ? <GlobalQuickControls /> : <CloudSyncButton compact />}
+            {!isWideShell ? <GlobalQuickControls compactLayout /> : null}
           </div>
 
           <div className="mt-4">
@@ -148,17 +148,35 @@ export default function Home() {
   // Diseño Nova / Clásico
   return (
     <div>
-      <header className="mt-2 mb-5 flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3.5">
-          <BrandLogo size="lg" />
-          <div>
-            <p className="eyebrow">Puntuaciones de Juegos</p>
-            <div className="mt-0.5 flex items-baseline gap-2.5"><h1 className="text-4xl font-extrabold tracking-[-0.025em] text-zinc-50 sm:text-5xl">Fun Party</h1><span className="rounded-lg border border-line bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-bold text-zinc-400">v{APP_VERSION}</span></div>
-          </div>
-        </div>
-        {!isWideShell && (
-          <div className="mt-1">
-            <GlobalQuickControls />
+      <header className="mt-2 mb-5 space-y-3">
+        {!isWideShell ? (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <BrandLogo size="lg" />
+              <GlobalQuickControls compactLayout />
+            </div>
+            <div>
+              <p className="eyebrow">Puntuaciones de Juegos</p>
+              <div className="mt-0.5 flex flex-wrap items-baseline gap-2.5">
+                <h1 className="text-4xl font-extrabold tracking-[-0.025em] text-zinc-50">Fun Party</h1>
+                <span className="rounded-lg border border-line bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-bold text-zinc-400">
+                  v{APP_VERSION}
+                </span>
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center gap-3.5">
+            <BrandLogo size="lg" />
+            <div>
+              <p className="eyebrow">Puntuaciones de Juegos</p>
+              <div className="mt-0.5 flex items-baseline gap-2.5">
+                <h1 className="text-4xl font-extrabold tracking-[-0.025em] text-zinc-50 sm:text-5xl">Fun Party</h1>
+                <span className="rounded-lg border border-line bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-bold text-zinc-400">
+                  v{APP_VERSION}
+                </span>
+              </div>
+            </div>
           </div>
         )}
       </header>

@@ -172,7 +172,7 @@ export function DiceMatrixBoard({
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-b border-line bg-surface-2/40">
-              <th className="sticky left-0 z-10 w-16 border-r border-line bg-surface px-2 py-2.5 text-center text-[10px] font-bold tracking-wider text-zinc-500 uppercase">
+              <th className="sticky left-0 z-10 w-14 border-r border-line bg-surface px-1.5 py-2.5 text-center text-[10px] font-bold tracking-wider text-zinc-500 uppercase sm:w-16 sm:px-2">
                 Dado
               </th>
               {match.players.map((p) => {
@@ -181,13 +181,13 @@ export function DiceMatrixBoard({
                 return (
                   <th
                     key={p.id}
-                    className="min-w-[82px] border-r border-line/60 px-2 py-2.5 text-center align-bottom last:border-r-0"
+                    className="min-w-[68px] border-r border-line/60 px-1.5 py-2.5 text-center align-bottom last:border-r-0 sm:min-w-[84px] sm:px-2"
                     style={isTurn ? { background: alpha(p.color, 0.12) } : undefined}
                   >
                     <div className="relative mx-auto flex flex-col items-center gap-1">
                       {isLead && <Trophy className="absolute -top-1 right-1 size-3 text-amber-400" />}
                       <PlayerAvatar avatar={p.avatar} color={p.color} size="sm" />
-                      <span className="max-w-[86px] truncate text-xs font-bold" style={{ color: p.color }}>
+                      <span className="max-w-[66px] truncate text-[11px] font-bold sm:max-w-[88px] sm:text-xs" style={{ color: p.color }}>
                         {p.name}
                       </span>
                       {isTurn && (

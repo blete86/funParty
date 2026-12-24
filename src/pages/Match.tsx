@@ -326,33 +326,23 @@ export default function MatchPage() {
   return (
     <div className="-mx-4 -mt-4">
       <header
-        className="px-4 pt-4 pb-4"
-        style={{ background: `linear-gradient(180deg, ${alpha(m.game_color, 0.16)}, transparent)` }}
+        className="px-4 pt-3.5 pb-4"
+        style={{ background: `linear-gradient(180deg, ${alpha(m.game_color, 0.18)}, transparent)` }}
       >
-        <div className="flex items-start gap-2">
+        {/* Fila 1: Barra superior de navegación y controles rápidos sin pisar jamás el título */}
+        <div className="flex items-center justify-between gap-1.5">
           <button
+            type="button"
             aria-label="Volver"
             onClick={() => navigate(-1)}
-            className="mt-3 rounded-lg p-1.5 text-zinc-300 hover:bg-white/5"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 text-zinc-200 hover:bg-surface-2"
           >
-            <ArrowLeft className="size-5" />
+            <ArrowLeft className="size-4" />
           </button>
-          <div className="min-w-0 flex-1">
-            <p
-              className={cn('text-[11px] font-bold tracking-[0.2em] uppercase')}
-              style={{ color: active ? m.game_color : '#f59e0b' }}
-            >
-              {active ? `Ronda ${m.current_round}${isDice ? ' de 6' : ''}` : 'Partida terminada'}
-            </p>
-            <div className="flex items-center gap-2">
-              <GameIcon game={game} emoji={m.game_emoji} color={m.game_color} className="size-8 rounded-lg" />
-              <h1 className="truncate text-2xl font-extrabold">{m.game_name}</h1>
-            </div>
-            <p className="mt-1 text-xs text-zinc-400">{matchRule(m)}</p>
-          </div>
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
+
+          <div className="no-scrollbar flex items-center justify-end gap-1 overflow-x-auto sm:gap-1.5">
             <WakeScreenToggle matchActive={active} suspendDim={panel !== null || pdfOpen || Boolean(roundEdit)} />
-            <CloudSyncButton compact />
+            {!isWideShell && <CloudSyncButton compact />}
             {!isWideShell && <QuickSchemeButton compact />}
             {!isWideShell && <LayoutModeButton compact />}
             {(game?.special_cards?.length ?? 0) > 0 && (
@@ -361,7 +351,7 @@ export default function MatchPage() {
                 aria-label="Cartas especiales"
                 title="Consultar cartas y componentes especiales"
                 onClick={() => setPanel('cards')}
-                className="flex size-9 items-center justify-center rounded-xl border border-line-strong bg-surface/70 hover:bg-surface-2"
+                className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 hover:bg-surface-2"
               >
                 <Layers className="size-4" />
               </button>
@@ -375,15 +365,31 @@ export default function MatchPage() {
             ).map(([k, label, Icon]) => (
               <button
                 key={k}
+                type="button"
                 aria-label={label}
                 onClick={() => setPanel(k)}
-                className="flex size-9 items-center justify-center rounded-xl border border-line-strong bg-surface/70 hover:bg-surface-2"
+                className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 hover:bg-surface-2"
               >
                 <Icon className="size-4" />
               </button>
             ))}
           </div>
         </div>
+
+        {/* Fila 2: Título del juego, ronda y resumen de reglas a ancho completo */}
+        <div className="mt-3 flex items-center gap-3">
+          <GameIcon game={game} emoji={m.game_emoji} color={m.game_color} className="size-11 shrink-0 rounded-xl" />
+          <div className="min-w-0 flex-1">
+            <p
+              className="text-[11px] font-extrabold tracking-[0.18em] uppercase"
+              style={{ color: active ? m.game_color : '#f59e0b' }}
+            >
+              {active ? `Ronda ${m.current_round}${isDice ? ' de 6' : ''}` : 'Partida terminada'}
+            </p>
+            <h1 className="truncate text-2xl leading-tight font-extrabold text-zinc-50">{m.game_name}</h1>
+          </div>
+        </div>
+        <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{matchRule(m)}</p>
       </header>
 
       <div className="space-y-4 px-4">

@@ -171,14 +171,14 @@ export default function TimerPage() {
             }}
             className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-100 hover:bg-surface-2"
           >
-            <ArrowLeft className="size-4" /> Volver
+            <ArrowLeft className="size-4" /> <span className="hidden min-[390px]:inline">Volver</span>
           </button>
           <button
             type="button"
             onClick={resetTimer}
             className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-100 hover:bg-surface-2"
           >
-            <RotateCcw className="size-4" /> Reiniciar
+            <RotateCcw className="size-4" /> <span className="hidden sm:inline">Reiniciar</span>
           </button>
           <button
             type="button"
@@ -208,7 +208,7 @@ export default function TimerPage() {
             onClick={() => setConfigOpen(true)}
             className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-2.5 text-xs font-bold text-zinc-200 hover:bg-surface-2"
           >
-            <SlidersHorizontal className="size-3.5 text-violet-400" /> Tiempo
+            <SlidersHorizontal className="size-3.5 text-violet-400" /> <span className="hidden min-[380px]:inline">Tiempo</span>
           </button>
           <button
             type="button"

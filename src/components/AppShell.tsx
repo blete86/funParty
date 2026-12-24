@@ -425,17 +425,30 @@ export function PageHeader({
 }) {
   const isWideShell = useIsWideShell();
 
+  if (!isWideShell) {
+    return (
+      <header className="mb-5 space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <p className="eyebrow min-w-0 truncate">{eyebrow}</p>
+          <GlobalQuickControls compactLayout />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <h1 className="min-w-0 text-3xl font-extrabold tracking-tight text-zinc-50">{title}</h1>
+          {action && <div className="shrink-0">{action}</div>}
+        </div>
+        {subtitle && <p className="text-sm leading-relaxed text-zinc-400">{subtitle}</p>}
+      </header>
+    );
+  }
+
   return (
     <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[200px] flex-1">
         <p className="eyebrow">{eyebrow}</p>
         <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-zinc-50">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-zinc-400">{subtitle}</p>}
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-        {!isWideShell && <GlobalQuickControls compactLayout />}
-        {action}
-      </div>
+      {action && <div className="flex shrink-0 items-center justify-end gap-1.5">{action}</div>}
     </header>
   );
 }

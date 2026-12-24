@@ -68,7 +68,7 @@ export default function Dashboard() {
         action={
           <button
             onClick={reset}
-            className="mt-1 inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-sm text-rose-300"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
           >
             <RotateCcw className="size-4" /> Reiniciar
           </button>
