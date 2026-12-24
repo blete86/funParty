@@ -181,6 +181,11 @@ export function VoiceSettings() {
       case 'draw_starter':
         setTestResult('✅ Sortear al azar quién empieza la partida');
         break;
+      case 'card_effect':
+        setTestResult(
+          `✅ Explicar carta «${parsed.cardText}» (uso rápido + ampliación/ejemplo)${parsed.game ? ` en ${parsed.game.name}` : parsed.gameHint ? ` en ${parsed.gameHint}` : ''}`,
+        );
+        break;
       case 'how_to_play':
         setTestResult(
           `✅ Explicación sencilla con IA de cómo se juega${parsed.game ? ` a ${parsed.game.name}` : parsed.gameHint ? ` a ${parsed.gameHint}` : ''}`,

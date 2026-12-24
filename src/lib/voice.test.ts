@@ -126,6 +126,23 @@ describe('parseCommand (comandos originales + nuevos)', () => {
       type: 'cards_dealt',
       game: expect.objectContaining({ id: 'uno' }),
     });
+    expect(
+      parseCommand('¿Qué hace la carta "Transplante Alienígena" del juego Virus Halloween?', games),
+    ).toMatchObject({
+      type: 'card_effect',
+      cardText: 'Transplante Alienígena',
+      gameHint: 'Virus Halloween',
+    });
+    expect(parseCommand('¿Para qué sirve la carta Comodín +4 en UNO?', games)).toMatchObject({
+      type: 'card_effect',
+      cardText: 'Comodín +4',
+      game: expect.objectContaining({ id: 'uno' }),
+    });
+    expect(parseCommand('Explícame cómo funciona la carta Bloqueo de UNO', games)).toMatchObject({
+      type: 'card_effect',
+      cardText: 'Bloqueo',
+      game: expect.objectContaining({ id: 'uno' }),
+    });
     expect(parseCommand('Léeme las reglas de UNO', games)).toMatchObject({
       type: 'read_rules',
       game: expect.objectContaining({ id: 'uno' }),

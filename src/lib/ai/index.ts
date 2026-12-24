@@ -1,5 +1,5 @@
 /** Funciones de IA de alto nivel con rotación automática entre proveedores configurados. */
-import { AI_PROMPT, buildCardsDealtPrompt, buildHowToPlaySimplePrompt, buildRulesQaPrompt, parseJsonObject } from '../../core/ai-prompt';
+import { AI_PROMPT, buildCardEffectPrompt, buildCardsDealtPrompt, buildHowToPlaySimplePrompt, buildRulesQaPrompt, parseJsonObject } from '../../core/ai-prompt';
 import type { Game } from '../types';
 import {
   AI_CONFIG_EVENT,
@@ -253,4 +253,37 @@ export async function answerCardsDealtSmart(
     }
   }
   return { answer: localText, providerLabel: 'Ficha oficial' };
+}
+
+
+export async function explainCardEffectSmart(
+  cardName: string,
+  game: Game | null,
+  gameNameFallback: string,
+  fetchImpl?: typeof fetch,
+): Promise<{ answer: string; providerLabel: string }> {
+  const configs = getActiveAiConfigs(undefined, { requireWorkerForNvidia: true });
+  if (!configs.length) {
+    throw new AiError(
+      'auth',
+      game
+        ? `No encuentro la carta «${cardName}» en la ficha de ${game.name}. Añádela en su sección de Cartas especiales o configura una clave de IA en Ajustes › IA.`
+        : `No encuentro el juego «${gameNameFallback}» en tu catálogo. Añádelo o configura una clave gratuita en Ajustes › IA para consultarlo.`,
+    );
+  }
+
+  const { system, prompt } = buildCardEffectPrompt(cardName, game, gameNameFallback);
+  const errors: string[] = [];
+  for (const cfg of configs) {
+    try {
+      const raw = await callAi(cfg, { system, prompt, json: false, maxTokens: 550, timeoutMs: 24_000 }, fetchImpl);
+      const clean = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^["'«]|["'»]$/g, '').trim();
+      if (clean) {
+        return { answer: clean, providerLabel: AI_PROVIDERS[cfg.provider].label };
+      }
+    } catch (e) {
+      errors.push(`${AI_PROVIDERS[cfg.provider].label}: ${(e as Error).message}`);
+    }
+  }
+  throw new AiError('other', errors.join(' · ') || 'No se pudo consultar la carta a la IA.');
 }

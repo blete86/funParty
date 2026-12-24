@@ -118,3 +118,32 @@ export function buildCardsDealtPrompt(game: Game): { system: string; prompt: str
 
   return { system, prompt };
 }
+
+
+export function buildCardEffectPrompt(
+  cardName: string,
+  game: Game | null,
+  gameNameFallback: string,
+): { system: string; prompt: string } {
+  const gTitle = game?.name || gameNameFallback || 'el juego';
+  const pdfExcerpt = (game?.rules_pdf_text || '').trim().slice(0, 16000);
+  const cardsContext = (game?.special_cards ?? [])
+    .map((c) => `- ${c.name}: ${c.short_effect}${c.detail_example ? ` (${c.detail_example})` : ''}`)
+    .join('\n');
+
+  const system =
+    'Eres un experto árbitro de juegos de mesa y cartas en Fun Party. Explica en español de España qué hace exactamente la carta o componente consultado dividiendo tu respuesta en dos partes breves y claras para leer en voz alta: primero una frase directa con su USO RÁPIDO, y seguido una frase corta de AMPLIACIÓN O EJEMPLO práctico de cómo jugarla o reglas especiales. No inventes efectos si no existen; sé conciso (3 a 5 frases en total).';
+
+  const prompt = [
+    `JUEGO: ${gTitle}${game?.manufacturer ? ` (${game.manufacturer})` : ''}`,
+    `CARTA / COMPONENTE CONSULTADO: "${cardName}"`,
+    game?.rules?.length ? `Reglas en la ficha:\n${game.rules.join('\n')}` : '',
+    cardsContext ? `Otras cartas registradas en la ficha:\n${cardsContext}` : '',
+    pdfExcerpt ? `Texto extraído de los reglamentos PDF:\n${pdfExcerpt}` : '',
+    `Explica qué hace la carta "${cardName}" en ${gTitle} (uso rápido y ampliación o ejemplo):`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return { system, prompt };
+}

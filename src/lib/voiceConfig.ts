@@ -33,7 +33,8 @@ export type BuiltinCommandId =
   | 'rule_question'
   | 'how_to_play'
   | 'cards_dealt'
-  | 'read_rules';
+  | 'read_rules'
+  | 'card_effect';
 
 export type CustomVoiceAction =
   | 'who'
@@ -89,6 +90,18 @@ export interface BuiltinCommandDoc {
 }
 
 export const BUILTIN_VOICE_DOCS: BuiltinCommandDoc[] = [
+  {
+    id: 'card_effect',
+    title: '¿Qué hace una carta o componente especial? (lee uso rápido y ampliación/ejemplo)',
+    syntax: '¿Qué hace la carta <Carta> [del juego <Juego>]? · ¿Para qué sirve <Carta> [en <Juego>]? · Léeme la carta <Carta>',
+    examples: [
+      '¿Qué hace la carta "Transplante Alienígena" del juego Virus Halloween?',
+      '¿Para qué sirve la carta Ladrón de Órganos en Virus?',
+      'Explícame la carta Comodín +4 de UNO',
+      '¿Cómo funciona la carta Sirena del juego Skull King?',
+      'Léeme la carta Clon (si estás dentro de la partida o ficha del juego)',
+    ],
+  },
   {
     id: 'how_to_play',
     title: '¿Cómo se juega a un juego? (resumen sencillo con IA)',

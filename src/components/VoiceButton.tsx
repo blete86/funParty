@@ -6,7 +6,8 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { keys } from '../hooks/queries';
-import { AI_PROVIDERS, answerCardsDealtSmart, answerGameRuleQuestionSmart, explainHowToPlaySimpleSmart } from '../lib/ai';
+import { AI_PROVIDERS, answerCardsDealtSmart, answerGameRuleQuestionSmart, explainCardEffectSmart, explainHowToPlaySimpleSmart } from '../lib/ai';
+import { SpecialCardThumbnail } from './SpecialCardsSection';
 import { api } from '../lib/api';
 import {
   emitPanel,
@@ -17,12 +18,12 @@ import {
   translateMicError,
   unlockAudioOutput,
 } from '../lib/speech';
-import type { Game, Match, MatchPlayer, Player } from '../lib/types';
+import type { Game, Match, MatchPlayer, Player, SpecialCard } from '../lib/types';
 import { DICE_FACE_BY_KEY } from '../engine/dice';
 import { useAppearance } from '../lib/themes';
 import { TV_VOICE_TRIGGER_EVENT } from '../lib/tvRemote';
-import { cn, fmt, gameRule, joinNames } from '../lib/utils';
-import { matchName, parseCommand } from '../lib/voice';
+import { cn, fmt, gameRule, joinNames, norm } from '../lib/utils';
+import { findSpecialCardInGame, matchName, parseCommand } from '../lib/voice';
 import {
   DEFAULT_VOICE_CONFIG,
   loadVoiceConfig,
@@ -166,7 +167,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
   const [micError, setMicError] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [aiRuleAnswer, setAiRuleAnswer] = useState<{ gameName: string; question: string; answer: string; providerLabel: string } | null>(null);
+  const [aiRuleAnswer, setAiRuleAnswer] = useState<{ gameName: string; question: string; answer: string; providerLabel: string; card?: SpecialCard | null } | null>(null);
   const [voiceCfg, setVoiceCfg] = useState<VoiceUserConfig>(DEFAULT_VOICE_CONFIG);
 
   const recRef = useRef<ReturnType<typeof getRecognition>>(null);
@@ -244,6 +245,83 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
       };
 
       switch (cmd.type) {
+        case 'card_effect': {
+          const fallbackGame =
+            (routeGameId ? games.find((g) => g.id === routeGameId) : null) ??
+            (current ? games.find((g) => g.id === current.game_id) : null) ??
+            null;
+
+          const globalCardOwner =
+            !cmd.game && !cmd.gameHint && !fallbackGame
+              ? games.find((g) => Boolean(findSpecialCardInGame(cmd.cardText, g))) ?? null
+              : null;
+
+          const candidateGame = cmd.game ?? fallbackGame ?? globalCardOwner;
+
+          const hintNorm = cmd.gameHint ? norm(cmd.gameHint) : '';
+          const isExactGameMatch =
+            !hintNorm ||
+            (candidateGame
+              ? norm(candidateGame.name) === hintNorm ||
+                (candidateGame.aliases ?? []).some((a) => norm(a) === hintNorm)
+              : false);
+
+          const matchedCard = candidateGame ? findSpecialCardInGame(cmd.cardText, candidateGame) : null;
+          const cardExactEnoughForExpansion =
+            matchedCard &&
+            (isExactGameMatch ||
+              norm(matchedCard.name).includes(norm(cmd.cardText)) ||
+              norm(cmd.cardText).includes(norm(matchedCard.name)));
+
+          if (candidateGame && matchedCard && cardExactEnoughForExpansion) {
+            const detailPart = matchedCard.detail_example?.trim();
+            const speechMsg = detailPart
+              ? `${matchedCard.name}, de ${candidateGame.name}. ${matchedCard.short_effect.replace(/\.$/, '')}. ${detailPart}`
+              : `${matchedCard.name}, de ${candidateGame.name}. ${matchedCard.short_effect}`;
+            const displayMsg = detailPart
+              ? `Uso rápido: ${matchedCard.short_effect}\n\nAmpliación / ejemplo: ${detailPart}`
+              : `Uso rápido: ${matchedCard.short_effect}`;
+
+            setAiRuleAnswer({
+              gameName: candidateGame.name,
+              question: `Carta «${matchedCard.name}»${matchedCard.badge ? ` · ${matchedCard.badge}` : ''}`,
+              answer: displayMsg,
+              providerLabel: 'Ficha del juego',
+              card: matchedCard,
+            });
+            setOpen(true);
+            setText('');
+            setHeard('');
+            say(speechMsg);
+            return;
+          }
+
+          const displayGameTitle =
+            !isExactGameMatch && cmd.gameHint ? cmd.gameHint : candidateGame?.name || cmd.gameHint || '';
+          if (!candidateGame && !displayGameTitle) {
+            throw new Error('Indica de qué juego es la carta (ej. «¿Qué hace la carta Sirena del juego Skull King?»).');
+          }
+
+          setAiRuleAnswer(null);
+          const { answer, providerLabel } = await explainCardEffectSmart(
+            cmd.cardText,
+            isExactGameMatch ? candidateGame : null,
+            displayGameTitle,
+          );
+          setAiRuleAnswer({
+            gameName: displayGameTitle,
+            question: `Carta «${cmd.cardText}»`,
+            answer,
+            providerLabel,
+            card: null,
+          });
+          setOpen(true);
+          setText('');
+          setHeard('');
+          say(answer);
+          return;
+        }
+
         case 'how_to_play': {
           const fallbackGame =
             (routeGameId ? games.find((g) => g.id === routeGameId) : null) ??
@@ -903,6 +981,35 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
                   )}
                 </div>
 
+                {aiRuleAnswer && (
+                  <div className="mb-4 rounded-2xl border border-violet-500/40 bg-violet-500/10 p-3.5 text-left">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate font-extrabold tracking-wider text-violet-300 uppercase">
+                        {aiRuleAnswer.card ? '🃏' : '⚖️'} {aiRuleAnswer.gameName}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => stopSpeaking()}
+                          className="rounded-md border border-line bg-surface/80 px-2 py-0.5 text-[10px] font-bold text-zinc-300 hover:bg-surface-2"
+                        >
+                          Callar voz
+                        </button>
+                        <span className="text-zinc-400">{aiRuleAnswer.providerLabel}</span>
+                      </div>
+                    </div>
+                    <div className="mt-2 flex items-start gap-3">
+                      {aiRuleAnswer.card && <SpecialCardThumbnail card={aiRuleAnswer.card} />}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-violet-200">{aiRuleAnswer.question}</p>
+                        <p className="mt-1.5 max-h-56 overflow-y-auto pr-1 text-sm leading-relaxed whitespace-pre-line text-zinc-100">
+                          {aiRuleAnswer.answer}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <form
                   className="flex gap-2"
                   onSubmit={(e) => {
@@ -912,7 +1019,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
                 >
                   <input
                     className="field h-11 flex-1"
-                    placeholder="Ej: Duda: ¿qué hace esta carta? o Quita 10 a Ana"
+                    placeholder="Ej: ¿Qué hace la carta Comodín +4 de UNO?"
                     value={text}
                     onChange={(e) => setText(e.target.value)}
                     aria-label="Escribe un comando"
@@ -927,7 +1034,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
                   </button>
                 </form>
                 <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
-                  Ejemplos: «¿Cómo se juega a Jungo?» · «¿Cuántas cartas se reparten en el juego UNO?» · «Léeme las reglas de Virus» ·{' '}
+                  Ejemplos: «¿Qué hace la carta "Transplante Alienígena" del juego Virus Halloween?» · «¿Cómo se juega a Jungo?» · «Léeme las reglas de Virus» ·{' '}
                   <Link to="/ajustes?tab=voz" onClick={closeModal} className="text-violet-300 underline">
                     Personalizar comandos
                   </Link>
