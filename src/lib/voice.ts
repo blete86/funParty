@@ -484,6 +484,13 @@ export function findSpecialCardInGame(cardQuery: string, game: Pick<Game, 'speci
   return best && best.score >= 55 ? best.card : null;
 }
 
+function stripOuterPunct(s: string): string {
+  return s
+    .replace(/^[¿¡\s,:;-]+/, '')
+    .replace(/[?¿!¡\s.,:;-]+$/, '')
+    .trim();
+}
+
 function stripQuotesAndPunct(s: string): string {
   return s
     .replace(/^[¿¡"'«»“”‘’\s,:;-]+/, '')
@@ -491,51 +498,66 @@ function stripQuotesAndPunct(s: string): string {
     .trim();
 }
 
+function cleanCardLabel(s: string): string {
+  return stripQuotesAndPunct(
+    stripQuotesAndPunct(s).replace(
+      /^(?:la\s+|el\s+|una\s+|un\s+)?(?:carta|ficha|pieza|componente)(?:\s+especial|\s+de\s+accion|\s+de\s+acción)?(?:\s+llamada)?\s+/i,
+      '',
+    ),
+  );
+}
+
 /** Separa `<Carta> del juego / en el juego / de / en <Juego>` identificando tanto juegos del catálogo como nombres nuevos. */
 function splitCardAndGameTail(
   segment: string,
   games: Game[],
 ): { cardText: string; game: Game | null; gameHint: string | null } {
-  const cleanSeg = stripQuotesAndPunct(segment);
+  // IMPORTANTE: conservar las comillas internas de la carta (no usar stripQuotesAndPunct aún) para que `"Carta" del juego X` conserve su comilla inicial!
+  const rawSeg = stripOuterPunct(segment).replace(
+    /^(?:la\s+|el\s+|una\s+|un\s+)?(?:carta|ficha|pieza|componente)(?:\s+especial|\s+de\s+accion|\s+de\s+acción)?(?:\s+llamada)?\s+/i,
+    '',
+  );
 
   // 1) Si la carta viene entre comillas («...», "...", “...”), es inequívoca!
-  const quoted = cleanSeg.match(/^["'«“]([^"'»”]{1,80})["'»”]\s*(?:(?:del|de\s+el|en\s+el|para\s+el)\s+juego\s+(.+)|(?:del|de|en)\s+(.+))?$/i);
+  const quoted = rawSeg.match(
+    /^["'«“]([^"'»”]{1,80})["'»”]\s*(?:(?:del|de\s+el|en\s+el|para\s+el)\s+juego\s+(.+)|(?:del|de|en)\s+(.+))?$/i,
+  );
   if (quoted) {
-    const cardText = stripQuotesAndPunct(quoted[1]);
+    const cardText = cleanCardLabel(quoted[1]);
     const hint = stripQuotesAndPunct(quoted[2] || quoted[3] || '') || null;
     const foundG = hint ? findGame(hint, games)?.game ?? matchName(hint, games) : null;
     return { cardText, game: foundG, gameHint: hint };
   }
 
-  // 2) Separador explícito "del juego XXXX" / "en el juego XXXX" / "de la expansión XXXX"
+  const cleanSeg = cleanCardLabel(rawSeg);
+
+  // 2) Separador explícito "del juego XXXX" / "en el juego XXXX" / "para el juego XXXX"
   const explicitGameSep = cleanSeg.match(/^(.+?)\s+(?:del|de\s+el|en\s+el|para\s+el)\s+juego\s+(.+)$/i);
   if (explicitGameSep) {
-    const cardText = stripQuotesAndPunct(explicitGameSep[1]);
+    const cardText = cleanCardLabel(explicitGameSep[1]);
     const hint = stripQuotesAndPunct(explicitGameSep[2]);
     const foundG = findGame(hint, games)?.game ?? matchName(hint, games);
     return { cardText, game: foundG, gameHint: hint || null };
   }
 
-  // 3) Separador corto "... en <Juego>" o "... de / del <Juego>" probando de derecha a izquierda si la cola coincide con un juego conocido
+  // 3) Separador corto "... en <Juego>" o "... de / del <Juego>" probando si la cola coincide con un juego conocido
   for (const prepRe of [/\s+en\s+([^?¿!¡]+)$/i, /\s+(?:del|de)\s+([^?¿!¡]+)$/i]) {
     const m = cleanSeg.match(prepRe);
     if (m) {
       const possibleGameText = stripQuotesAndPunct(m[1]);
       const foundG = findGame(possibleGameText, games);
-      // Solo partimos por "de/del" si la cola coincide realmente con un juego del catálogo (para no romper "Ladrón de Órganos" o "Cambio de sentido"!)
       const exactOrStrongGame =
         foundG &&
         (norm(possibleGameText) === foundG.matched ||
           norm(possibleGameText).startsWith(foundG.matched));
       if (exactOrStrongGame) {
-        const leftCard = stripQuotesAndPunct(cleanSeg.slice(0, m.index));
+        const leftCard = cleanCardLabel(cleanSeg.slice(0, m.index));
         if (leftCard) {
           return { cardText: leftCard, game: foundG.game, gameHint: possibleGameText };
         }
       }
-      // Con " en <XXXX>" al final (ej. "¿Qué hace Transplante Alienígena en Virus Halloween?"), "en" casi siempre introduce el juego
       if (prepRe.source.includes('\\s+en\\s+')) {
-        const leftCard = stripQuotesAndPunct(cleanSeg.slice(0, m.index));
+        const leftCard = cleanCardLabel(cleanSeg.slice(0, m.index));
         if (leftCard && possibleGameText && !/\b(mano|mesa|turno|mazo|ronda|partida)\b/i.test(possibleGameText)) {
           return {
             cardText: leftCard,
@@ -559,9 +581,8 @@ function parseCardEffectQuery(rawWake: string, games: Game[]): Extract<VoiceComm
   );
   if (gameFirst) {
     const gHint = stripQuotesAndPunct(gameFirst[1]);
-    const cPart = stripQuotesAndPunct(gameFirst[2]);
+    const cPart = cleanCardLabel(gameFirst[2]);
     const foundG = findGame(gHint, games)?.game ?? matchName(gHint, games);
-    // Evitar interceptar preguntas generales de reglas ("En UNO, ¿puedo tirar un +4 si tengo el mismo color?") que no preguntan qué hace una carta
     if (cPart && cPart.split(/\s+/).length <= 8 && !/\b(si\s+tengo|cuando\s+alguien|empatamos|puntos\s+faltan)\b/i.test(cPart)) {
       return {
         type: 'card_effect',
@@ -572,14 +593,13 @@ function parseCardEffectQuery(rawWake: string, games: Game[]): Extract<VoiceComm
     }
   }
 
-  // Patrón B: Con palabra explícita "carta / ficha / comodín / pieza" ->
-  // "¿Qué hace la carta X [del juego Y]?" / "¿Para qué sirve la carta X [en Y]?" / "¿Cómo funciona la carta X?" / "Explícame / Léeme la carta X [de Y]" / "¿Cuál es el efecto de la carta X?"
+  // Patrón B: Con palabra explícita "carta / ficha / pieza / componente" (con `\s*` tras el verbo interrogativo!) ->
+  // "¿Qué hace la carta X [del juego Y]?" / "¿Para qué sirve la carta X [en Y]?" / "¿Cómo funciona la carta X?" / "Explícame / Léeme la carta X [de Y]"
   const withCartaWord = s.match(
-    /^[¿¡\s]*(?:por\s+favor\s+)?(?:(?:dime|explicame|explícame|cuentame|cuéntame|recuerdame|recuérdame)\s+)?(?:(?:que|qué)\s+(?:hace|efecto\s+tiene|significa|dice|pone(?:\s+en)?)|(?:cual|cuál)\s+es\s+(?:el\s+efecto|la\s+funcion|la\s+función|el\s+uso)\s+de|para\s+(?:que|qué)\s+(?:sirve|es|se\s+usa|vale)|(?:como|cómo)\s+(?:funciona|se\s+usa|se\s+juega|actua|actúa)|(?:leeme|léeme|lee|explicame|explícame|dime|describe|busca)\s+(?:que\s+hace\s+|qué\s+hace\s+|el\s+efecto\s+de\s+|el\s+uso\s+de\s+)?)?(?:la\s+|el\s+|una\s+|un\s+)?(?:carta|ficha|pieza|componente)(?:\s+especial|\s+de\s+accion|\s+de\s+acción)?(?:\s+llamada)?\s+(.+?)[?¿.!]*$/i,
+    /^[¿¡\s]*(?:por\s+favor\s+)?(?:(?:dime|explicame|explícame|cuentame|cuéntame|recuerdame|recuérdame)\s+)?(?:(?:(?:que|qué)\s+(?:hace|efecto\s+tiene|significa|dice|pone(?:\s+en)?)|(?:cual|cuál)\s+es\s+(?:el\s+efecto|la\s+funcion|la\s+función|el\s+uso)\s+de|para\s+(?:que|qué)\s+(?:sirve|es|se\s+usa|vale)|(?:como|cómo)\s+(?:funciona|se\s+usa|se\s+juega|actua|actúa)|(?:leeme|léeme|lee|explicame|explícame|dime|describe|busca)(?:\s+(?:que\s+hace|qué\s+hace|el\s+efecto\s+de|el\s+uso\s+de))?)\s+)?(?:la\s+|el\s+|una\s+|un\s+)?(?:carta|ficha|pieza|componente)(?:\s+especial|\s+de\s+accion|\s+de\s+acción)?(?:\s+llamada)?\s+(.+?)[?¿.!]*$/i,
   );
   if (withCartaWord) {
     const rest = withCartaWord[1].trim();
-    // Descartar preguntas de reparto ("cuántas cartas se reparten...")
     if (!/\b(reparten|repartir|dan|quedan|faltan)\b/i.test(rest)) {
       const split = splitCardAndGameTail(rest, games);
       if (split.cardText) {

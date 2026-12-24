@@ -134,7 +134,7 @@ export function buildDiagnosticReportObject() {
   const scr = typeof window !== 'undefined' ? window.screen : null;
   return {
     report_schema: 'fun-party-diagnostics-v1',
-    app_version: '4.9.1',
+    app_version: '4.9.2',
     generated_at: new Date().toISOString(),
     environment: {
       url: typeof location !== 'undefined' ? `${location.origin}${location.pathname}` : '',
