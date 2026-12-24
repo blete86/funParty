@@ -158,6 +158,12 @@ export interface GameDoc {
   duration_text: string;
   similar_games: { name: string; reason: string }[];
   special_cards?: SpecialCard[];
+  /** IDs de cartas especiales eliminadas explícitamente por el usuario para que jamás resuciten al sincronizar. */
+  deleted_card_ids?: string[];
+  /** URLs o huellas de imágenes eliminadas explícitamente por el usuario para que no vuelvan al sincronizar. */
+  deleted_images?: string[];
+  /** URLs de reglamentos PDF eliminados explícitamente por el usuario. */
+  deleted_pdf_urls?: string[];
   image_url: string | null;
   images: string[];
   bgg_id: number | null;

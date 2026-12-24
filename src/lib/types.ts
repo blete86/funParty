@@ -42,6 +42,9 @@ export interface Game {
   duration_text: string;
   similar_games: { name: string; reason: string }[];
   special_cards?: SpecialCard[];
+  deleted_card_ids?: string[];
+  deleted_images?: string[];
+  deleted_pdf_urls?: string[];
   image_url: string | null;
   images: string[];
   bgg_id: number | null;

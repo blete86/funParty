@@ -29,6 +29,34 @@ export interface StoredPdfMeta {
   savedAt: string;
 }
 
+
+const DELETED_PDF_IDS_KEY = 'funparty.deleted_pdf_ids.v1';
+
+export function getDeletedLocalPdfIds(): Record<string, number> {
+  try {
+    const raw = globalThis.localStorage?.getItem(DELETED_PDF_IDS_KEY);
+    if (!raw) return {};
+    const p = JSON.parse(raw);
+    return p && typeof p === 'object' ? (p as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function setDeletedLocalPdfIds(map: Record<string, number>) {
+  try {
+    globalThis.localStorage?.setItem(DELETED_PDF_IDS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+function markLocalPdfDeleted(pdfId: string) {
+  const cur = getDeletedLocalPdfIds();
+  cur[pdfId] = Date.now();
+  setDeletedLocalPdfIds(cur);
+}
+
 let legacyMigrated = false;
 
 function openPdfDbRaw(): Promise<IDBDatabase> {
@@ -186,7 +214,8 @@ export async function getLocalGamePdf(gameId: string): Promise<StoredGamePdf | n
   return all[0] ?? null;
 }
 
-export async function deleteLocalPdfById(pdfId: string): Promise<void> {
+export async function deleteLocalPdfById(pdfId: string, opts?: { recordTombstone?: boolean }): Promise<void> {
+  if (opts?.recordTombstone !== false) markLocalPdfDeleted(pdfId);
   try {
     const db = await openPdfDb();
     await new Promise<void>((resolve, reject) => {

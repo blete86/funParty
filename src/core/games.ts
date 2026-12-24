@@ -12,6 +12,14 @@ const MOTIFS: readonly SpecialCardMotif[] = [
   'medicine', 'swap', 'bonus', 'star',
 ] as const;
 
+/** Huella ligera de una imagen (URL completa o cabecera+cola+longitud en Base64) para registrar borrados sin guardar megabytes eliminados. */
+export function imageSyncFingerprint(src: string): string {
+  const s = (src || '').trim();
+  if (!s) return '';
+  if (!s.startsWith('data:')) return s.slice(0, 1000);
+  return `b64:${s.length}:${s.slice(0, 64)}:${s.slice(-48)}`;
+}
+
 const pickEnum = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
   allowed.includes(v as T) ? (v as T) : fallback;
 
@@ -47,7 +55,21 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
         url: u,
       });
     });
-    g.rules_pdfs = cleanPdfs.slice(0, 20);
+    const prevPdfUrls = (base.rules_pdfs ?? []).map((p) => p.url);
+    if (base.rules_pdf_url?.trim()) prevPdfUrls.push(base.rules_pdf_url.trim());
+    const nextPdfs = cleanPdfs.slice(0, 20);
+    const nextUrlSet = new Set(nextPdfs.map((p) => p.url));
+    const delPdfSet = new Set(
+      has('deleted_pdf_urls') ? strList(body.deleted_pdf_urls, 80, 1000) : (base.deleted_pdf_urls ?? []),
+    );
+    for (const oldU of prevPdfUrls) {
+      if (oldU && !nextUrlSet.has(oldU)) delPdfSet.add(oldU);
+    }
+    for (const activeU of nextUrlSet) {
+      delPdfSet.delete(activeU);
+    }
+    g.rules_pdfs = nextPdfs;
+    g.deleted_pdf_urls = [...delPdfSet].slice(-80);
     if (!has('rules_pdf_url')) {
       g.rules_pdf_url = g.rules_pdfs[0]?.url ?? '';
     }
@@ -85,7 +107,22 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   if (has('start_scores')) g.start_scores = numMap(body.start_scores);
   if (has('teams')) g.teams = Boolean(body.teams);
   if (has('hidden')) g.hidden = Boolean(body.hidden);
-  if (has('images')) g.images = strList(body.images, 60, 3_000_000);
+  if (has('deleted_images')) g.deleted_images = strList(body.deleted_images, 120, 1100);
+  if (has('images')) {
+    const prevImgs = base.images ?? [];
+    const nextImgs = strList(body.images, 60, 3_000_000);
+    const nextFpSet = new Set(nextImgs.map(imageSyncFingerprint));
+    const delSet = new Set(g.deleted_images ?? base.deleted_images ?? []);
+    for (const oldSrc of prevImgs) {
+      const fp = imageSyncFingerprint(oldSrc);
+      if (fp && !nextFpSet.has(fp)) delSet.add(fp);
+    }
+    for (const curFp of nextFpSet) {
+      delSet.delete(curFp);
+    }
+    g.images = nextImgs;
+    g.deleted_images = [...delSet].slice(-120);
+  }
   if (has('image_url')) g.image_url = str(body.image_url, 3_000_000) || null;
   if (has('bgg_id')) g.bgg_id = int(body.bgg_id);
   if (has('similar_games') && Array.isArray(body.similar_games)) {
@@ -112,7 +149,26 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
         ...(raw?.detail_example ? { detail_example: str(raw.detail_example, 1200) } : {}),
       });
     });
-    g.special_cards = cleanCards.slice(0, 40);
+    const prevCards = base.special_cards ?? [];
+    const nextCards = cleanCards.slice(0, 40);
+    const nextIds = new Set(nextCards.map((c) => c.id));
+    const delCardSet = new Set(
+      has('deleted_card_ids')
+        ? strList(body.deleted_card_ids, 150, 80)
+        : (base.deleted_card_ids ?? []),
+    );
+    for (const oldCard of prevCards) {
+      if (oldCard.id && !nextIds.has(oldCard.id)) {
+        delCardSet.add(oldCard.id);
+      }
+    }
+    for (const activeId of nextIds) {
+      delCardSet.delete(activeId);
+    }
+    g.special_cards = nextCards;
+    g.deleted_card_ids = [...delCardSet].slice(-150);
+  } else if (has('deleted_card_ids')) {
+    g.deleted_card_ids = strList(body.deleted_card_ids, 150, 80);
   }
   if (has('ai_status')) g.ai_status = (['pending', 'ready', 'error'] as const).find((s) => s === body.ai_status) ?? null;
   if (has('ai_error')) g.ai_error = str(body.ai_error, 500) || null;
@@ -163,6 +219,9 @@ export function blankGame(id: string, sortOrder: number): GameDoc {
     duration_text: '25 min',
     similar_games: [],
     special_cards: [],
+    deleted_card_ids: [],
+    deleted_images: [],
+    deleted_pdf_urls: [],
     image_url: null,
     images: [],
     bgg_id: null,

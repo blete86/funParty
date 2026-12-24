@@ -97,7 +97,7 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
           for (const sg of seeds) {
             if (!sg.special_cards?.length) continue;
             const cur = repo.get<GameDoc>('games', sg.id);
-            if (cur && (!cur.special_cards || cur.special_cards.length === 0)) {
+            if (cur && (!cur.special_cards || cur.special_cards.length === 0) && !(cur.deleted_card_ids?.length)) {
               repo.put(
                 'games',
                 { ...cur, special_cards: sg.special_cards, updated_at: cur.updated_at ?? epochIso },
@@ -180,6 +180,9 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
           hidden: g.hidden,
           images: g.images,
           image_url: g.image_url,
+          deleted_card_ids: [],
+          deleted_images: [],
+          deleted_pdf_urls: [],
           updated_at: new Date().toISOString(),
         };
         repo.put('games', restored);

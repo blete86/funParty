@@ -8,6 +8,7 @@
  *  - Archivos PDF locales comprimidos (`pdfs`), para que los reglamentos subidos en el PC estén también en el móvil.
  *  - Jugadores, Partidas en curso e historial, Comandos de voz personalizados, Apariencia (Tema/Colores/Logo) y Claves Multi-IA.
  */
+import { imageSyncFingerprint } from '../core/games';
 import seedGamesRaw from '../core/seed-games.json';
 import { settleStatus } from '../engine/scoring';
 import type { GameDoc, MatchDoc, PlayerDoc, Round, SpecialCard } from '../engine/types';
@@ -15,7 +16,7 @@ import { exportAiVaultBundle, importAiVaultBundle } from './ai';
 import { logDiag } from './diagnostics';
 import { getBackup } from './local/backup';
 import { onLocalRepoMutated, type TombstonesMap, type VaultDatabaseSnapshot } from './local/localRepo';
-import { exportSyncablePdfsBundle, importSyncablePdfsBundle, type SyncedGamePdfItem } from './pdfStore';
+import { deleteLocalPdfById, exportSyncablePdfsBundle, getDeletedLocalPdfIds, importSyncablePdfsBundle, setDeletedLocalPdfIds, type SyncedGamePdfItem } from './pdfStore';
 import { getLatestLocalPreSyncMeta, loadLatestLocalPreSyncPayload, saveLocalPreSyncSnapshot, type LocalSafetyMeta } from './syncSafetyDb';
 import { exportAppearanceForSync, importAppearanceFromSync, type BrandAppearanceState } from './themes';
 import { getCleanWorkerBaseUrl, setStoredWorkerBaseUrl } from './workerUrl';
@@ -62,6 +63,7 @@ export interface VaultPayload extends VaultDatabaseSnapshot {
   apis?: ReturnType<typeof exportAiVaultBundle>;
   appearance?: BrandAppearanceState;
   pdfs?: SyncedGamePdfItem[];
+  deletedPdfIds?: Record<string, number>;
 }
 
 interface EncryptedEnvelope {
@@ -335,6 +337,7 @@ function hasUserCustomizationsOverSeed(g: GameDoc): boolean {
   if ((g.image_url ?? null) !== (seed.image_url ?? null)) return true;
   if (JSON.stringify(g.images ?? []) !== JSON.stringify(seed.images ?? [])) return true;
   if (Boolean(g.rules_pdf_url?.trim()) || Boolean(g.rules_pdfs?.length) || Boolean(g.rules_pdf_text?.trim()) || Boolean(g.local_pdf_name) || Boolean(g.local_pdf_names?.length)) return true;
+  if (Boolean(g.deleted_card_ids?.length) || Boolean(g.deleted_images?.length) || Boolean(g.deleted_pdf_urls?.length)) return true;
   if (JSON.stringify(g.special_cards ?? []) !== JSON.stringify(seed.special_cards ?? [])) return true;
   if (g.description !== seed.description || g.objective !== seed.objective) return true;
   if (JSON.stringify(g.rules ?? []) !== JSON.stringify(seed.rules ?? [])) return true;
@@ -375,56 +378,116 @@ function gameRichnessScore(g: GameDoc): number {
   return score;
 }
 
-function mergeTwoGameDocs(l: GameDoc, r: GameDoc): GameDoc {
+function mergeTwoGameDocs(l: GameDoc, r: GameDoc, lastSyncTs = 0): GameDoc {
   const lCustom = hasUserCustomizationsOverSeed(l);
   const rCustom = hasUserCustomizationsOverSeed(r);
 
+  const lTs = docTs(l);
+  const rTs = docTs(r);
+
   let newer: GameDoc;
   let older: GameDoc;
+  let newerIsLocal = false;
+
   if (rCustom && !lCustom) {
     newer = r;
     older = l;
+    newerIsLocal = false;
   } else if (lCustom && !rCustom) {
     newer = l;
     older = r;
+    newerIsLocal = true;
+  } else if (Math.abs(rTs - lTs) < 1500) {
+    const rRich = gameRichnessScore(r) >= gameRichnessScore(l);
+    newer = rRich ? r : l;
+    older = rRich ? l : r;
+    newerIsLocal = !rRich;
   } else {
-    const lTs = docTs(l);
-    const rTs = docTs(r);
-    if (Math.abs(rTs - lTs) < 2000) {
-      const rRich = gameRichnessScore(r) >= gameRichnessScore(l);
-      newer = rRich ? r : l;
-      older = rRich ? l : r;
-    } else {
-      newer = rTs > lTs ? r : l;
-      older = rTs > lTs ? l : r;
-    }
+    newer = rTs > lTs ? r : l;
+    older = rTs > lTs ? l : r;
+    newerIsLocal = lTs > rTs;
   }
 
-  // Protección anti-regresión en modo Fusión: preservar cualquier foto subida en local (data:image/...) o portada personalizada
-  // que existiera en `older` para que una sincronización cruzada nunca borre fotos trabajadas en otro dispositivo.
+  const olderTs = newerIsLocal ? rTs : lTs;
+  // ¿Fue `older` editado también de forma independiente después de la última sincronización de este dispositivo?
+  // Si `olderTs <= lastSyncTs + 2000`, `older` es simplemente el estado antiguo previo a los cambios de `newer`,
+  // por lo que NO debemos reinyectar elementos viejos de `older` que `newer` haya decidido quitar.
+  const olderEditedConcurrently = lastSyncTs > 0 ? olderTs > lastSyncTs + 2000 : false;
+
   const seed = SEED_BY_ID.get(newer.id);
-  const newerImgs = Array.isArray(newer.images) ? newer.images : [];
-  const olderImgs = Array.isArray(older.images) ? older.images : [];
-  const olderCustomUploads = olderImgs.filter(
-    (u) => u.startsWith('data:') || (seed && !(seed.images ?? []).includes(u)),
-  );
-  const authoritativeImages = Array.from(new Set([...newerImgs, ...olderCustomUploads]));
+  const seedCardIds = new Set((seed?.special_cards ?? []).map((c) => c.id));
+  const seedImgFps = new Set((seed?.images ?? []).map(imageSyncFingerprint));
 
-  let authoritativeCover = newer.image_url ?? older.image_url ?? authoritativeImages[0] ?? null;
-  // Si `newer` aún tenía la portada de fábrica pero `older` tenía una portada personalizada (ej. foto subida), conservar la personalizada
-  if (
-    seed &&
-    newer.image_url === seed.image_url &&
-    older.image_url &&
-    older.image_url !== seed.image_url
-  ) {
-    authoritativeCover = older.image_url;
+  // 1) Tumbas (tombstones) de cartas especiales borradas
+  const newerCards = Array.isArray(newer.special_cards) ? newer.special_cards : [];
+  const newerCardIds = new Set(newerCards.map((c) => c.id));
+  const mergedDeletedCardIds = new Set([
+    ...(l.deleted_card_ids ?? []),
+    ...(r.deleted_card_ids ?? []),
+  ]);
+  // Si la versión más reciente volvió a añadir explícitamente ese ID, limpiamos su tumba
+  for (const activeId of newerCardIds) mergedDeletedCardIds.delete(activeId);
+
+  const baseCards = mergeSpecialCardsSmart(newerCards, older.special_cards).filter(
+    (c) => !mergedDeletedCardIds.has(c.id),
+  );
+  const baseCardIds = new Set(baseCards.map((c) => c.id));
+  // Solo conservamos cartas extra de `older` si hubo edición concurrente en ambos dispositivos, no fueron borradas y no son cartas de fábrica ya quitadas
+  const extraOlderCards = olderEditedConcurrently
+    ? (older.special_cards ?? []).filter(
+        (c) => !baseCardIds.has(c.id) && !mergedDeletedCardIds.has(c.id) && !seedCardIds.has(c.id),
+      )
+    : [];
+
+  // 2) Tumbas (tombstones) de imágenes borradas
+  const newerImgs = Array.isArray(newer.images) ? newer.images : [];
+  const newerImgFps = new Set(newerImgs.map(imageSyncFingerprint));
+  const mergedDeletedImages = new Set([
+    ...(l.deleted_images ?? []),
+    ...(r.deleted_images ?? []),
+  ]);
+  for (const fp of newerImgFps) if (fp) mergedDeletedImages.delete(fp);
+
+  const cleanNewerImgs = newerImgs.filter((u) => !mergedDeletedImages.has(imageSyncFingerprint(u)));
+  const cleanNewerFps = new Set(cleanNewerImgs.map(imageSyncFingerprint));
+  const extraOlderImgs = olderEditedConcurrently
+    ? (older.images ?? []).filter((u) => {
+        const fp = imageSyncFingerprint(u);
+        return Boolean(fp) && !cleanNewerFps.has(fp) && !mergedDeletedImages.has(fp) && !seedImgFps.has(fp);
+      })
+    : [];
+  const authoritativeImages = [...cleanNewerImgs, ...extraOlderImgs];
+
+  let authoritativeCover =
+    newer.image_url !== undefined ? newer.image_url : (older.image_url ?? authoritativeImages[0] ?? null);
+  if (authoritativeCover && mergedDeletedImages.has(imageSyncFingerprint(authoritativeCover))) {
+    authoritativeCover = authoritativeImages[0] ?? null;
   }
 
-  // En cartas especiales, unir cartas adicionales que hubiera creado `older` sin perder el orden ni ediciones de `newer`
-  const baseCards = mergeSpecialCardsSmart(newer.special_cards, older.special_cards);
-  const baseCardIds = new Set(baseCards.map((c) => c.id));
-  const extraOlderCards = (older.special_cards ?? []).filter((c) => !baseCardIds.has(c.id));
+  // 3) Tumbas (tombstones) de enlaces PDF borrados
+  const newerPdfUrls = new Set((newer.rules_pdfs ?? []).map((p) => p.url));
+  if (newer.rules_pdf_url?.trim()) newerPdfUrls.add(newer.rules_pdf_url.trim());
+  const mergedDeletedPdfUrls = new Set([
+    ...(l.deleted_pdf_urls ?? []),
+    ...(r.deleted_pdf_urls ?? []),
+  ]);
+  for (const u of newerPdfUrls) mergedDeletedPdfUrls.delete(u);
+
+  const combinedRulesPdfs = Array.from(
+    new Map(
+      [
+        ...(olderEditedConcurrently ? (older.rules_pdfs ?? []) : []),
+        ...(newer.rules_pdfs ?? []),
+      ]
+        .filter((item) => item?.url && !mergedDeletedPdfUrls.has(item.url))
+        .map((item) => [item.url, item]),
+    ).values(),
+  );
+
+  const candidatePrimaryPdfUrl = newer.rules_pdf_url || (olderEditedConcurrently ? older.rules_pdf_url : '') || combinedRulesPdfs[0]?.url || '';
+  const cleanPrimaryPdfUrl = mergedDeletedPdfUrls.has(candidatePrimaryPdfUrl)
+    ? (combinedRulesPdfs[0]?.url ?? '')
+    : candidatePrimaryPdfUrl;
 
   return {
     ...older,
@@ -432,19 +495,15 @@ function mergeTwoGameDocs(l: GameDoc, r: GameDoc): GameDoc {
     images: authoritativeImages,
     image_url: authoritativeCover,
     special_cards: [...baseCards, ...extraOlderCards],
-    rules_pdf_url: newer.rules_pdf_url || older.rules_pdf_url || '',
-    rules_pdfs: Array.from(
-      new Map(
-        [...(older.rules_pdfs ?? []), ...(newer.rules_pdfs ?? [])].map((item) => [item.url, item]),
-      ).values(),
-    ),
-    rules_pdf_text:
-      (newer.rules_pdf_text?.length ?? 0) >= (older.rules_pdf_text?.length ?? 0)
-        ? (newer.rules_pdf_text || older.rules_pdf_text || '')
-        : (older.rules_pdf_text || ''),
-    local_pdf_names: Array.from(new Set([...(newer.local_pdf_names ?? []), ...(older.local_pdf_names ?? [])])),
-    local_pdf_name: newer.local_pdf_name ?? older.local_pdf_name ?? null,
-    updated_at: new Date(Math.max(docTs(l), docTs(r))).toISOString(),
+    deleted_card_ids: [...mergedDeletedCardIds].slice(-150),
+    deleted_images: [...mergedDeletedImages].slice(-120),
+    deleted_pdf_urls: [...mergedDeletedPdfUrls].slice(-80),
+    rules_pdf_url: cleanPrimaryPdfUrl,
+    rules_pdfs: combinedRulesPdfs,
+    rules_pdf_text: newer.rules_pdf_text ?? (olderEditedConcurrently ? older.rules_pdf_text : '') ?? '',
+    local_pdf_names: newer.local_pdf_names ?? (olderEditedConcurrently ? older.local_pdf_names : []) ?? [],
+    local_pdf_name: newer.local_pdf_name !== undefined ? newer.local_pdf_name : (older.local_pdf_name ?? null),
+    updated_at: new Date(Math.max(lTs, rTs)).toISOString(),
   };
 }
 
@@ -479,7 +538,7 @@ function mergeMatchesDocs(loc: MatchDoc, rem: MatchDoc): MatchDoc {
   return settleStatus(structuredClone(mergedBase));
 }
 
-export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap: VaultPayload): {
+export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap: VaultPayload, lastSyncTs = 0): {
   merged: VaultPayload;
   summary: { games: number; players: number; matches: number; pdfs: number };
 } {
@@ -516,7 +575,7 @@ export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap:
     return out;
   };
 
-  const rawGames = mergeCollection<GameDoc>(localSnap.games, remoteSnap.games, tombs.games, mergeTwoGameDocs);
+  const rawGames = mergeCollection<GameDoc>(localSnap.games, remoteSnap.games, tombs.games, (l, r) => mergeTwoGameDocs(l, r, lastSyncTs));
 
   // Deduplicar posibles juegos personalizados creados por separado con el mismo nombre exacto en PC y en Móvil (ej. "JUNGO" con dos UUIDs distintos)
   const gamesByNorm = new Map<string, GameDoc>();
@@ -535,7 +594,7 @@ export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap:
     if (!prev) {
       gamesByNorm.set(k, g);
     } else {
-      const combined = mergeTwoGameDocs(prev, g);
+      const combined = mergeTwoGameDocs(prev, g, lastSyncTs);
       gamesByNorm.set(k, combined);
     }
   }
@@ -564,13 +623,14 @@ export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap:
       ? { ...(localSnap.settings ?? {}), ...(remoteSnap.settings ?? {}) }
       : { ...(remoteSnap.settings ?? {}), ...(localSnap.settings ?? {}) };
 
-  // Fusionar todos los PDFs locales por su ID individual (permitiendo varios PDFs distintos por cada juego!)
+  const mergedDeletedPdfs = mergeTombMaps(localSnap.deletedPdfIds, remoteSnap.deletedPdfIds);
   const pdfMap = new Map<string, SyncedGamePdfItem>();
   for (const p of [...(localSnap.pdfs ?? []), ...(remoteSnap.pdfs ?? [])]) {
     if (!p?.gameId || !p?.base64) continue;
     const key = p.id || `legacy-${p.gameId}`;
-    const prev = pdfMap.get(key);
     const pTs = p.savedAt ? Date.parse(p.savedAt) || 0 : 0;
+    if ((mergedDeletedPdfs[key] ?? 0) > pTs) continue;
+    const prev = pdfMap.get(key);
     const prevTs = prev?.savedAt ? Date.parse(prev.savedAt) || 0 : 0;
     if (!prev || pTs >= prevTs) pdfMap.set(key, { ...p, id: key });
   }
@@ -611,6 +671,7 @@ export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap:
       apis: mergedApis,
       appearance: mergedAppearance,
       pdfs: mergedPdfs,
+      deletedPdfIds: mergedDeletedPdfs,
     },
     summary: {
       games: finalGames.length,
@@ -631,6 +692,7 @@ async function buildLocalVaultPayload(includeApis: boolean): Promise<VaultPayloa
     ...snap,
     appearance: exportAppearanceForSync(),
     pdfs,
+    deletedPdfIds: getDeletedLocalPdfIds(),
     ...(includeApis ? { apis: exportAiVaultBundle() } : {}),
   };
 }
@@ -639,6 +701,13 @@ async function applyVaultPayloadToLocal(payload: VaultPayload, includeApis: bool
   const backup = getBackup();
   if (!backup) throw new Error('El almacenamiento IndexedDB no está disponible.');
   await backup.import(payload);
+  if (payload.deletedPdfIds) {
+    const mergedDel = mergeTombMaps(getDeletedLocalPdfIds(), payload.deletedPdfIds);
+    setDeletedLocalPdfIds(mergedDel);
+    for (const delId of Object.keys(mergedDel)) {
+      await deleteLocalPdfById(delId, { recordTombstone: false });
+    }
+  }
   if (payload.pdfs?.length) {
     await importSyncablePdfsBundle(payload.pdfs, forceOverwrite);
   }
@@ -815,7 +884,8 @@ export async function runEncryptedCloudSync(
     // Modo 'merge': guardamos SIEMPRE copia de rescate local en este dispositivo antes de tocar nada
     const localSnap = await buildLocalVaultPayload(includeApis);
     await saveLocalPreSyncSnapshot(localSnap, 'Antes de sincronización (fusión)');
-    const { merged, summary } = smartMergeFunPartySnapshots(localSnap, remoteSnap);
+    const prevSyncTs = creds.lastSyncIso ? Date.parse(creds.lastSyncIso) || 0 : 0;
+    const { merged, summary } = smartMergeFunPartySnapshots(localSnap, remoteSnap, prevSyncTs);
 
     await applyVaultPayloadToLocal(merged, includeApis, false);
     await onRefreshQueries?.();
