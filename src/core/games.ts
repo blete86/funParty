@@ -1,4 +1,4 @@
-import type { GameDoc, SpecialCard, SpecialCardMotif } from '../engine/types';
+import type { GameDoc, RulePdfLink, SpecialCard, SpecialCardMotif } from '../engine/types';
 import { ensureVibrantGameColor } from '../lib/utils';
 import { int, str, strList } from './validate';
 
@@ -36,8 +36,38 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   for (const k of ['category', 'description', 'manufacturer', 'objective', 'rules_url', 'duration_text'] as const)
     if (has(k)) g[k] = str(body[k], 2000);
   if (has('rules_pdf_url')) g.rules_pdf_url = str(body.rules_pdf_url, 2000);
-  if (has('rules_pdf_text')) g.rules_pdf_text = str(body.rules_pdf_text, 45000);
+  if (has('rules_pdfs') && Array.isArray(body.rules_pdfs)) {
+    const cleanPdfs: RulePdfLink[] = [];
+    (body.rules_pdfs as Record<string, unknown>[]).forEach((raw, idx) => {
+      const u = str(raw?.url, 2000);
+      if (!u) return;
+      cleanPdfs.push({
+        id: str(raw?.id, 60) || `pdf-url-${idx + 1}-${Date.now().toString(36)}`,
+        title: str(raw?.title, 120) || u.split('/').pop() || `Reglamento ${idx + 1}`,
+        url: u,
+      });
+    });
+    g.rules_pdfs = cleanPdfs.slice(0, 20);
+    if (!has('rules_pdf_url')) {
+      g.rules_pdf_url = g.rules_pdfs[0]?.url ?? '';
+    }
+  } else if (has('rules_pdf_url')) {
+    const u = g.rules_pdf_url?.trim() || '';
+    if (!u) {
+      g.rules_pdfs = [];
+    } else if (!(g.rules_pdfs ?? []).some((x) => x.url === u)) {
+      g.rules_pdfs = [
+        { id: `pdf-url-main`, title: u.split('/').pop() || 'Reglamento oficial', url: u },
+        ...(g.rules_pdfs ?? []),
+      ];
+    }
+  }
+  if (has('rules_pdf_text')) g.rules_pdf_text = str(body.rules_pdf_text, 75000);
   if (has('local_pdf_name')) g.local_pdf_name = body.local_pdf_name ? str(body.local_pdf_name, 160) : null;
+  if (has('local_pdf_names')) {
+    g.local_pdf_names = strList(body.local_pdf_names, 25, 180);
+    g.local_pdf_name = g.local_pdf_names[0] ?? null;
+  }
   if (has('entry_label')) g.entry_label = str(body.entry_label, 24) || 'puntos';
   for (const k of ['rules', 'setup', 'scoring_notes', 'aliases'] as const) if (has(k)) g[k] = strList(body[k]);
   if (has('mode')) g.mode = pickEnum(body.mode, MODES, g.mode);
@@ -126,8 +156,10 @@ export function blankGame(id: string, sortOrder: number): GameDoc {
     scoring_notes: [],
     rules_url: '',
     rules_pdf_url: '',
+    rules_pdfs: [],
     rules_pdf_text: '',
     local_pdf_name: null,
+    local_pdf_names: [],
     duration_text: '25 min',
     similar_games: [],
     special_cards: [],

@@ -28,6 +28,12 @@ export type SpecialCardMotif =
   | 'bonus'
   | 'star';
 
+export interface RulePdfLink {
+  id: string;
+  title: string;
+  url: string;
+}
+
 export interface SpecialCard {
   id: string;
   name: string;
@@ -143,8 +149,12 @@ export interface GameDoc {
   scoring_notes: string[];
   rules_url: string;
   rules_pdf_url?: string;
+  /** Lista de enlaces PDF asociados (reglamento base, expansiones, FAQ, resumen...). */
+  rules_pdfs?: RulePdfLink[];
   rules_pdf_text?: string;
   local_pdf_name?: string | null;
+  /** Nombres de los archivos PDF subidos localmente a este juego en IndexedDB (`fun-party-pdfs`). */
+  local_pdf_names?: string[];
   duration_text: string;
   similar_games: { name: string; reason: string }[];
   special_cards?: SpecialCard[];

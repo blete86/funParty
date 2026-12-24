@@ -18,7 +18,7 @@ import { keys, useGames, useInvalidate, useMatches } from '../hooks/queries';
 import { api } from '../lib/api';
 import { clearDiagnosticLogs, getDiagnosticLogs } from '../lib/diagnostics';
 import { getBackup } from '../lib/local/backup';
-import { clearAllLocalPdfs, deleteLocalGamePdf, listAllLocalPdfsMeta, type StoredPdfMeta } from '../lib/pdfStore';
+import { clearAllLocalPdfs, combineExtractedPdfTexts, deleteLocalPdfById, listAllLocalPdfsMeta, listLocalGamePdfs, type StoredPdfMeta } from '../lib/pdfStore';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/Confirm';
 
@@ -120,11 +120,18 @@ export function StorageSettings() {
     quotaInfo && quotaInfo.quota > 0 ? Math.min(100, (computedAppBytes / quotaInfo.quota) * 100) : 0;
 
   async function handleDeleteSinglePdf(meta: StoredPdfMeta) {
-    await deleteLocalGamePdf(meta.gameId);
-    await api.games.update(meta.gameId, { local_pdf_name: null });
+    await deleteLocalPdfById(meta.id);
+    const remaining = await listLocalGamePdfs(meta.gameId);
+    const names = remaining.map((p) => p.label || p.fileName);
+    const combinedText = combineExtractedPdfTexts(remaining);
+    await api.games.update(meta.gameId, {
+      local_pdf_names: names,
+      local_pdf_name: names[0] ?? null,
+      rules_pdf_text: combinedText,
+    });
     await invalidate(keys.games, keys.game(meta.gameId));
     await refreshMetrics();
-    toast(`PDF «${meta.fileName}» eliminado`);
+    toast(`PDF «${meta.label || meta.fileName}» eliminado`);
   }
 
   async function handleClearAllPdfs() {
@@ -136,8 +143,9 @@ export function StorageSettings() {
     });
     if (!ok) return;
     await clearAllLocalPdfs();
-    for (const m of pdfsMeta) {
-      await api.games.update(m.gameId, { local_pdf_name: null }).catch(() => {});
+    const affectedGames = Array.from(new Set(pdfsMeta.map((m) => m.gameId)));
+    for (const gid of affectedGames) {
+      await api.games.update(gid, { local_pdf_name: null, local_pdf_names: [], rules_pdf_text: '' }).catch(() => {});
     }
     await invalidate(keys.games);
     await refreshMetrics();
@@ -317,11 +325,11 @@ export function StorageSettings() {
                 const gName = games.find((g) => g.id === m.gameId)?.name ?? 'Juego';
                 return (
                   <div
-                    key={m.gameId}
+                    key={m.id}
                     className="flex items-center justify-between rounded-lg border border-line/60 bg-surface px-2.5 py-1.5 text-[11px]"
                   >
                     <span className="truncate text-zinc-300">
-                      <b>{gName}:</b> {m.fileName} ({fmtBytes(m.storedBytes)})
+                      <b>{gName}:</b> {m.label || m.fileName} ({fmtBytes(m.storedBytes)})
                     </span>
                     <button
                       type="button"

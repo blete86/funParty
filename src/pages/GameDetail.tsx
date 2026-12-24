@@ -362,19 +362,27 @@ export default function GameDetail() {
             <span>IA</span>
           </button>
 
-          <button
-            type="button"
-            aria-label="Reglamento oficial PDF"
-            title="Ver, buscar o subir el reglamento oficial en PDF"
-            onClick={() => setPdfOpen(true)}
-            className="relative flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
-          >
-            <FileText className="size-4 text-violet-400" />
-            <span>PDF</span>
-            {(Boolean(game.rules_pdf_url?.trim()) || Boolean(game.local_pdf_name)) && (
-              <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-400 ring-2 ring-page" />
-            )}
-          </button>
+          {(() => {
+            const localCount = game.local_pdf_names?.length || (game.local_pdf_name ? 1 : 0);
+            const urlCount =
+              game.rules_pdfs?.length || (game.rules_pdf_url?.trim() ? 1 : 0);
+            const pdfTotal = localCount + urlCount;
+            return (
+              <button
+                type="button"
+                aria-label="Reglamentos PDF"
+                title="Ver, buscar o subir uno o varios reglamentos en PDF"
+                onClick={() => setPdfOpen(true)}
+                className="relative flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+              >
+                <FileText className="size-4 text-violet-400" />
+                <span>{pdfTotal > 1 ? `PDF (${pdfTotal})` : 'PDF'}</span>
+                {pdfTotal > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-400 ring-2 ring-page" />
+                )}
+              </button>
+            );
+          })()}
 
           <button
             type="button"

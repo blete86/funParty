@@ -4,7 +4,7 @@ import { APP_VERSION, TEMPLATE_SCHEMA_VERSION } from './version';
 const MASTER_TEMPLATE = {
   "_schema": "fun-party-game-template-v2",
   "_app": "Fun Party",
-  "_app_version": "4.5.0",
+  "_app_version": "4.8.0",
   "_instrucciones_para_la_IA": {
     "rol_y_objetivo": "Actúa como un experto documentalista de juegos de mesa y cartas. Tu tarea es rellenar esta plantilla JSON con los datos oficiales, verificados y en español de España del juego (o juegos) que te pida el usuario, para importarlos directamente en la aplicación Fun Party.",
     "entrega_obligatoria": "DEBES DEVOLVER EL RESULTADO COMO UN ARCHIVO .JSON DESCARGABLE (por ejemplo: nombre-del-juego-funparty.json) codificado en UTF-8, con JSON 100 % válido (sin comentarios // ni comas finales). Conserva la matriz \"games\" con 1 objeto por cada juego solicitado (puedes eliminar este bloque \"_instrucciones_para_la_IA\" o dejarlo, la app acepta ambos).",
@@ -43,7 +43,8 @@ const MASTER_TEMPLATE = {
       "images": "Array de entre 1 y 8 URLs directas verificadas: la primera debe ser la portada de la caja y el resto fotos reales de las PIEZAS DEL INTERIOR (cartas desplegadas, dados, fichas o tablero). NUNCA inventes URLs que den error 404.",
       "rules_url": "URL de la página oficial del juego o su ficha de referencia.",
       "rules_pdf_url": "URL directa a un archivo .pdf público con el reglamento oficial (preferiblemente en español; si solo existe en inglés, válido). Si no existe URL directa verificada a un .pdf, déjalo en \"\".",
-      "bgg_id": "Número entero con el ID oficial del juego en BoardGameGeek si existe (ej. 424816 para Jungo), o null si no tiene. Si dejas \"image_url\": null e \"images\": [], Fun Party usará automáticamente \"bgg_id\", \"rules_url\" y \"name\" al importar este JSON para buscar y descargar la portada real de la caja y las fotos de los componentes."
+      "bgg_id": "Número entero con el ID oficial del juego en BoardGameGeek si existe (ej. 424816 para Jungo), o null si no tiene. Si dejas \"image_url\": null e \"images\": [], Fun Party usará automáticamente \"bgg_id\", \"rules_url\" y \"name\" al importar este JSON para buscar y descargar la portada real de la caja y las fotos de los componentes.",
+      "rules_pdfs": "Array opcional de enlaces directos a archivos .pdf oficiales (reglamento base, expansiones, FAQ o guía rápida): [{\"id\": \"pdf-base\", \"title\": \"Reglamento Base\", \"url\": \"https://.../reglas.pdf\"}]. Si no hay URLs .pdf verificadas, pon []."
     },
     "cartas_especiales_o_componentes_clave": {
       "cuando_incluirlas": "Si el juego tiene cartas especiales, de acción, personajes con habilidad o fichas con efecto (ej. UNO, UNO Flip, Exploding Kittens/Minions, Virus!, Skull King, Cabo, Flip 7, Love Letter, Jungo, etc.), rellena el array \"special_cards\" con TODAS las cartas/piezas especiales relevantes (entre 2 y 12 cartas). Si es un juego abstracto sin cartas/piezas especiales, deja \"special_cards\": [].",
@@ -133,7 +134,8 @@ const MASTER_TEMPLATE = {
           "short_effect": "Efecto corto de 1 línea para consultar de un vistazo durante la partida.",
           "detail_example": "Aclaración de reglas o ejemplo práctico que aparece al pulsar el botón Ver más."
         }
-      ]
+      ],
+      "rules_pdfs": []
     }
   ]
 } as const;
@@ -181,6 +183,7 @@ export function exportGamesToJsonObject(games: Game[]) {
       images: g.images ?? [],
       rules_url: g.rules_url ?? '',
       rules_pdf_url: g.rules_pdf_url ?? '',
+      rules_pdfs: g.rules_pdfs ?? [],
       rules_pdf_text: g.rules_pdf_text ?? '',
       bgg_id: g.bgg_id,
       special_cards: (g.special_cards ?? []) as SpecialCard[],

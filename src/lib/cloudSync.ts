@@ -334,7 +334,7 @@ function hasUserCustomizationsOverSeed(g: GameDoc): boolean {
 
   if ((g.image_url ?? null) !== (seed.image_url ?? null)) return true;
   if (JSON.stringify(g.images ?? []) !== JSON.stringify(seed.images ?? [])) return true;
-  if (Boolean(g.rules_pdf_url?.trim()) || Boolean(g.rules_pdf_text?.trim()) || Boolean(g.local_pdf_name)) return true;
+  if (Boolean(g.rules_pdf_url?.trim()) || Boolean(g.rules_pdfs?.length) || Boolean(g.rules_pdf_text?.trim()) || Boolean(g.local_pdf_name) || Boolean(g.local_pdf_names?.length)) return true;
   if (JSON.stringify(g.special_cards ?? []) !== JSON.stringify(seed.special_cards ?? [])) return true;
   if (g.description !== seed.description || g.objective !== seed.objective) return true;
   if (JSON.stringify(g.rules ?? []) !== JSON.stringify(seed.rules ?? [])) return true;
@@ -433,7 +433,16 @@ function mergeTwoGameDocs(l: GameDoc, r: GameDoc): GameDoc {
     image_url: authoritativeCover,
     special_cards: [...baseCards, ...extraOlderCards],
     rules_pdf_url: newer.rules_pdf_url || older.rules_pdf_url || '',
-    rules_pdf_text: newer.rules_pdf_text || older.rules_pdf_text || '',
+    rules_pdfs: Array.from(
+      new Map(
+        [...(older.rules_pdfs ?? []), ...(newer.rules_pdfs ?? [])].map((item) => [item.url, item]),
+      ).values(),
+    ),
+    rules_pdf_text:
+      (newer.rules_pdf_text?.length ?? 0) >= (older.rules_pdf_text?.length ?? 0)
+        ? (newer.rules_pdf_text || older.rules_pdf_text || '')
+        : (older.rules_pdf_text || ''),
+    local_pdf_names: Array.from(new Set([...(newer.local_pdf_names ?? []), ...(older.local_pdf_names ?? [])])),
     local_pdf_name: newer.local_pdf_name ?? older.local_pdf_name ?? null,
     updated_at: new Date(Math.max(docTs(l), docTs(r))).toISOString(),
   };
@@ -555,13 +564,15 @@ export function smartMergeFunPartySnapshots(localSnap: VaultPayload, remoteSnap:
       ? { ...(localSnap.settings ?? {}), ...(remoteSnap.settings ?? {}) }
       : { ...(remoteSnap.settings ?? {}), ...(localSnap.settings ?? {}) };
 
+  // Fusionar todos los PDFs locales por su ID individual (permitiendo varios PDFs distintos por cada juego!)
   const pdfMap = new Map<string, SyncedGamePdfItem>();
   for (const p of [...(localSnap.pdfs ?? []), ...(remoteSnap.pdfs ?? [])]) {
     if (!p?.gameId || !p?.base64) continue;
-    const prev = pdfMap.get(p.gameId);
+    const key = p.id || `legacy-${p.gameId}`;
+    const prev = pdfMap.get(key);
     const pTs = p.savedAt ? Date.parse(p.savedAt) || 0 : 0;
     const prevTs = prev?.savedAt ? Date.parse(prev.savedAt) || 0 : 0;
-    if (!prev || pTs >= prevTs) pdfMap.set(p.gameId, p);
+    if (!prev || pTs >= prevTs) pdfMap.set(key, { ...p, id: key });
   }
   const mergedPdfs = [...pdfMap.values()];
 

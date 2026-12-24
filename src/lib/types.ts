@@ -1,6 +1,6 @@
-import type { SpecialCard, SpecialCardMotif } from '../engine/types';
+import type { RulePdfLink, SpecialCard, SpecialCardMotif } from '../engine/types';
 
-export type { SpecialCard, SpecialCardMotif };
+export type { RulePdfLink, SpecialCard, SpecialCardMotif };
 export type ScoreMode = 'points' | 'countdown' | 'dice_matrix';
 export type WinCondition = 'high' | 'low';
 export type EndType = 'target' | 'rounds' | 'manual' | 'zero';
@@ -35,8 +35,10 @@ export interface Game {
   scoring_notes: string[];
   rules_url: string;
   rules_pdf_url?: string;
+  rules_pdfs?: RulePdfLink[];
   rules_pdf_text?: string;
   local_pdf_name?: string | null;
+  local_pdf_names?: string[];
   duration_text: string;
   similar_games: { name: string; reason: string }[];
   special_cards?: SpecialCard[];

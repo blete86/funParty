@@ -1,37 +1,106 @@
 import { logDiag } from './diagnostics';
 
 const PDF_DB_NAME = 'fun-party-pdfs';
-const PDF_STORE = 'pdfs';
+const PDF_DB_VERSION = 2;
+const LEGACY_STORE = 'pdfs';
+const PDF_STORE = 'pdfs_v2';
 
 export interface StoredGamePdf {
+  id: string;
   gameId: string;
+  label: string;
   fileName: string;
   mimeType: string;
   originalBytes: number;
   storedBytes: number;
+  extractedText?: string;
   savedAt: string;
   blob: Blob;
 }
 
 export interface StoredPdfMeta {
+  id: string;
   gameId: string;
+  label: string;
   fileName: string;
   originalBytes: number;
   storedBytes: number;
+  extractedText?: string;
   savedAt: string;
 }
 
-function openPdfDb(): Promise<IDBDatabase> {
+let legacyMigrated = false;
+
+function openPdfDbRaw(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(PDF_DB_NAME, 1);
+    const req = indexedDB.open(PDF_DB_NAME, PDF_DB_VERSION);
     req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(PDF_STORE)) {
-        req.result.createObjectStore(PDF_STORE, { keyPath: 'gameId' });
+      const db = req.result;
+      if (!db.objectStoreNames.contains(PDF_STORE)) {
+        const os = db.createObjectStore(PDF_STORE, { keyPath: 'id' });
+        os.createIndex('by_game', 'gameId', { unique: false });
       }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
+
+async function openPdfDb(): Promise<IDBDatabase> {
+  const db = await openPdfDbRaw();
+  if (!legacyMigrated && db.objectStoreNames.contains(LEGACY_STORE)) {
+    legacyMigrated = true;
+    try {
+      const legacyItems = await new Promise<Array<Record<string, unknown>>>((res) => {
+        const list: Array<Record<string, unknown>> = [];
+        const tx = db.transaction(LEGACY_STORE, 'readonly');
+        const curReq = tx.objectStore(LEGACY_STORE).openCursor();
+        curReq.onsuccess = () => {
+          const cur = curReq.result;
+          if (!cur) return res(list);
+          list.push(cur.value as Record<string, unknown>);
+          cur.continue();
+        };
+        curReq.onerror = () => res(list);
+      });
+
+      if (legacyItems.length > 0) {
+        await new Promise<void>((res) => {
+          const tx = db.transaction([PDF_STORE, LEGACY_STORE], 'readwrite');
+          const v2 = tx.objectStore(PDF_STORE);
+          const v1 = tx.objectStore(LEGACY_STORE);
+          for (const old of legacyItems) {
+            const gid = String(old.gameId ?? '');
+            const fname = String(old.fileName ?? 'reglamento.pdf');
+            if (!gid || !(old.blob instanceof Blob)) continue;
+            const migratedId = `legacy-${gid}`;
+            v2.put({
+              id: migratedId,
+              gameId: gid,
+              label: fname.replace(/\.pdf$/i, '') || 'Reglamento principal',
+              fileName: fname,
+              mimeType: String(old.mimeType ?? 'application/pdf'),
+              originalBytes: Number(old.originalBytes) || old.blob.size,
+              storedBytes: Number(old.storedBytes) || old.blob.size,
+              savedAt: String(old.savedAt ?? new Date().toISOString()),
+              blob: old.blob,
+            } satisfies StoredGamePdf);
+            v1.delete(gid);
+          }
+          tx.oncomplete = tx.onerror = () => res();
+        });
+      }
+    } catch {
+      // ignore legacy migration error
+    }
+  } else {
+    legacyMigrated = true;
+  }
+  return db;
+}
+
+export function createPdfId(gameId: string): string {
+  return `pdf-${gameId.slice(0, 12)}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
 export async function saveLocalGamePdf(record: StoredGamePdf): Promise<void> {
@@ -50,12 +119,23 @@ export async function saveLocalGamePdf(record: StoredGamePdf): Promise<void> {
   });
 }
 
-export async function getLocalGamePdf(gameId: string): Promise<StoredGamePdf | null> {
+export async function renameLocalGamePdf(pdfId: string, newLabel: string): Promise<StoredGamePdf | null> {
+  const existing = await getLocalPdfById(pdfId);
+  if (!existing) return null;
+  const updated: StoredGamePdf = {
+    ...existing,
+    label: newLabel.trim() || existing.fileName.replace(/\.pdf$/i, '') || 'Reglamento',
+  };
+  await saveLocalGamePdf(updated);
+  return updated;
+}
+
+export async function getLocalPdfById(pdfId: string): Promise<StoredGamePdf | null> {
   try {
     const db = await openPdfDb();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(PDF_STORE, 'readonly');
-      const req = tx.objectStore(PDF_STORE).get(gameId);
+      const req = tx.objectStore(PDF_STORE).get(pdfId);
       req.onsuccess = () => {
         db.close();
         resolve((req.result as StoredGamePdf | undefined) ?? null);
@@ -70,12 +150,48 @@ export async function getLocalGamePdf(gameId: string): Promise<StoredGamePdf | n
   }
 }
 
-export async function deleteLocalGamePdf(gameId: string): Promise<void> {
+/** Devuelve todos los reglamentos PDF subidos localmente para un juego concreto (ordenados por fecha). */
+export async function listLocalGamePdfs(gameId: string): Promise<StoredGamePdf[]> {
+  try {
+    const db = await openPdfDb();
+    return await new Promise((resolve, reject) => {
+      const list: StoredGamePdf[] = [];
+      const tx = db.transaction(PDF_STORE, 'readonly');
+      const idx = tx.objectStore(PDF_STORE).index('by_game');
+      const req = idx.openCursor(IDBKeyRange.only(gameId));
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) {
+          db.close();
+          list.sort((a, b) => (a.savedAt || '').localeCompare(b.savedAt || ''));
+          resolve(list);
+          return;
+        }
+        list.push(cur.value as StoredGamePdf);
+        cur.continue();
+      };
+      req.onerror = () => {
+        db.close();
+        reject(req.error);
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** Compatibilidad: devuelve el primer PDF local de un juego si existe. */
+export async function getLocalGamePdf(gameId: string): Promise<StoredGamePdf | null> {
+  const all = await listLocalGamePdfs(gameId);
+  return all[0] ?? null;
+}
+
+export async function deleteLocalPdfById(pdfId: string): Promise<void> {
   try {
     const db = await openPdfDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(PDF_STORE, 'readwrite');
-      tx.objectStore(PDF_STORE).delete(gameId);
+      tx.objectStore(PDF_STORE).delete(pdfId);
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -90,6 +206,12 @@ export async function deleteLocalGamePdf(gameId: string): Promise<void> {
   }
 }
 
+/** Elimina todos los PDFs locales asociados a un juego concreto. */
+export async function deleteAllLocalPdfsForGame(gameId: string): Promise<void> {
+  const list = await listLocalGamePdfs(gameId);
+  await Promise.all(list.map((p) => deleteLocalPdfById(p.id)));
+}
+
 export async function listAllLocalPdfsMeta(): Promise<StoredPdfMeta[]> {
   try {
     const db = await openPdfDb();
@@ -101,15 +223,19 @@ export async function listAllLocalPdfsMeta(): Promise<StoredPdfMeta[]> {
         const cur = req.result;
         if (!cur) {
           db.close();
+          list.sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
           resolve(list);
           return;
         }
         const v = cur.value as StoredGamePdf;
         list.push({
+          id: v.id,
           gameId: v.gameId,
+          label: v.label || v.fileName,
           fileName: v.fileName,
           originalBytes: v.originalBytes,
           storedBytes: v.storedBytes ?? v.blob?.size ?? 0,
+          extractedText: v.extractedText,
           savedAt: v.savedAt,
         });
         cur.continue();
@@ -144,6 +270,14 @@ export async function clearAllLocalPdfs(): Promise<void> {
   }
 }
 
+/** Combina el texto extraído de todos los PDFs subidos a un juego para que la IA responda dudas sobre reglamento base + expansiones. */
+export function combineExtractedPdfTexts(pdfs: Pick<StoredGamePdf, 'label' | 'fileName' | 'extractedText'>[], maxTotalChars = 65000): string {
+  const parts = pdfs
+    .filter((p) => Boolean(p.extractedText?.trim()))
+    .map((p) => `[PDF: ${p.label || p.fileName}]\n${p.extractedText!.trim()}`);
+  return parts.join('\n\n').slice(0, maxTotalChars);
+}
+
 function decodePdfLiteral(s: string): string {
   return s
     .replace(/\\n/g, ' ')
@@ -172,7 +306,7 @@ async function tryInflateBytes(raw: Uint8Array): Promise<string | null> {
   return null;
 }
 
-export async function extractPlainTextFromPdfBuffer(buf: ArrayBuffer, maxChars = 38000): Promise<string> {
+export async function extractPlainTextFromPdfBuffer(buf: ArrayBuffer, maxChars = 34000): Promise<string> {
   try {
     const bytes = new Uint8Array(buf);
     const latin = new TextDecoder('latin1').decode(bytes);
@@ -308,7 +442,7 @@ export async function processAndCompressUploadedPdf(
   const ab = await file.arrayBuffer();
   const originalBytes = ab.byteLength;
 
-  opts.onProgress?.('Extrayendo texto del reglamento para consultas de voz…');
+  opts.onProgress?.(`Extrayendo texto de «${file.name}»…`);
   let extractedText = await extractPlainTextFromPdfBuffer(ab);
 
   if (!opts.compress || originalBytes < 700 * 1024) {
@@ -322,7 +456,7 @@ export async function processAndCompressUploadedPdf(
   }
 
   try {
-    opts.onProgress?.('Comprimiendo páginas del PDF…');
+    opts.onProgress?.(`Comprimiendo páginas de «${file.name}»…`);
     const pdfjsUrl = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.min.mjs';
     const workerUrl = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs';
     const pdfjs = (await import(/* @vite-ignore */ pdfjsUrl)) as {
@@ -348,10 +482,10 @@ export async function processAndCompressUploadedPdf(
     const richTextParts: string[] = [];
 
     for (let p = 1; p <= numPages; p++) {
-      opts.onProgress?.(`Comprimiendo página ${p} de ${numPages}…`);
+      opts.onProgress?.(`Comprimiendo «${file.name}» (pág. ${p}/${numPages})…`);
       const page = await pdfDoc.getPage(p);
 
-      if (richTextParts.join(' ').length < 36000) {
+      if (richTextParts.join(' ').length < 34000) {
         try {
           const tc = await page.getTextContent();
           const pageTxt = (tc.items ?? []).map((it) => it.str ?? '').join(' ');
@@ -388,7 +522,7 @@ export async function processAndCompressUploadedPdf(
     }
 
     if (richTextParts.length > 0) {
-      const fullRich = richTextParts.join('\n').replace(/\s+/g, ' ').trim().slice(0, 40000);
+      const fullRich = richTextParts.join('\n').replace(/\s+/g, ' ').trim().slice(0, 34000);
       if (fullRich.length > extractedText.length) extractedText = fullRich;
     }
 
@@ -468,7 +602,7 @@ export async function searchOfficialRulebookPdfs(
           addCandidate(m[0]);
         }
       }
-      if (found.length >= 4) break;
+      if (found.length >= 5) break;
     } catch {
       // ignore
     }
@@ -478,16 +612,18 @@ export async function searchOfficialRulebookPdfs(
     gameName,
     results: found.slice(0, 5),
   });
-  return found.slice(0, 6);
+  return found.slice(0, 8);
 }
 
-
 export interface SyncedGamePdfItem {
+  id?: string;
   gameId: string;
+  label?: string;
   fileName: string;
   mimeType: string;
   originalBytes: number;
   storedBytes: number;
+  extractedText?: string;
   savedAt: string;
   base64: string;
 }
@@ -508,11 +644,9 @@ function base64ToBlob(b64: string, mime = 'application/pdf'): Blob {
   return new Blob([bytes], { type: mime });
 }
 
-/** Exporta los reglamentos PDF locales (ya comprimidos) para sincronizarlos entre PC y Móvil dentro del límite de 24 MB de Cloudflare KV. */
-export async function exportSyncablePdfsBundle(maxTotalBytes = 13 * 1024 * 1024): Promise<SyncedGamePdfItem[]> {
+export async function exportSyncablePdfsBundle(maxTotalBytes = 14 * 1024 * 1024): Promise<SyncedGamePdfItem[]> {
   try {
     const metas = await listAllLocalPdfsMeta();
-    // Ordenar del más ligero/reciente para caber siempre dentro del presupuesto de Cloudflare KV
     metas.sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
     const out: SyncedGamePdfItem[] = [];
     let used = 0;
@@ -520,16 +654,19 @@ export async function exportSyncablePdfsBundle(maxTotalBytes = 13 * 1024 * 1024)
     for (const m of metas) {
       if (m.storedBytes <= 0 || m.storedBytes > 9 * 1024 * 1024) continue;
       if (used + m.storedBytes > maxTotalBytes) continue;
-      const full = await getLocalGamePdf(m.gameId);
+      const full = await getLocalPdfById(m.id);
       if (!full?.blob) continue;
       const ab = await full.blob.arrayBuffer();
       used += ab.byteLength;
       out.push({
+        id: full.id,
         gameId: full.gameId,
+        label: full.label,
         fileName: full.fileName,
         mimeType: full.mimeType || 'application/pdf',
         originalBytes: full.originalBytes,
         storedBytes: ab.byteLength,
+        extractedText: full.extractedText,
         savedAt: full.savedAt,
         base64: uint8ToBase64(new Uint8Array(ab)),
       });
@@ -545,19 +682,24 @@ export async function importSyncablePdfsBundle(items: SyncedGamePdfItem[] | unde
   let imported = 0;
   for (const item of items) {
     if (!item?.gameId || !item?.base64) continue;
+    const pdfId = item.id || `legacy-${item.gameId}`;
     try {
-      const existing = await getLocalGamePdf(item.gameId);
+      const existing = await getLocalPdfById(pdfId);
       const locTs = existing?.savedAt ? Date.parse(existing.savedAt) || 0 : 0;
       const remTs = item.savedAt ? Date.parse(item.savedAt) || 0 : 0;
       if (existing && !forceOverwrite && locTs >= remTs) continue;
 
       const blob = base64ToBlob(item.base64, item.mimeType || 'application/pdf');
+      const fname = item.fileName || 'reglamento.pdf';
       await saveLocalGamePdf({
+        id: pdfId,
         gameId: item.gameId,
-        fileName: item.fileName || 'reglamento.pdf',
+        label: item.label || fname.replace(/\.pdf$/i, '') || 'Reglamento',
+        fileName: fname,
         mimeType: item.mimeType || 'application/pdf',
         originalBytes: item.originalBytes || blob.size,
         storedBytes: blob.size,
+        extractedText: item.extractedText,
         savedAt: item.savedAt || new Date().toISOString(),
         blob,
       });
