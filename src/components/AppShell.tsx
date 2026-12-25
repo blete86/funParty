@@ -268,8 +268,8 @@ export function AppShell() {
 
             <main
               className={cn(
-                'mx-auto w-full min-w-0 flex-1 px-5 pt-5 pb-28 sm:px-8',
-                isTv ? 'max-w-[1640px] pt-7' : 'max-w-6xl',
+                'mx-auto w-full min-w-0 flex-1 px-5 pt-3.5 pb-24 sm:px-8',
+                isTv ? 'max-w-[1640px] pt-4' : 'max-w-6xl',
               )}
             >
               <Outlet />
@@ -322,8 +322,8 @@ export function AppShell() {
 
             <main
               className={cn(
-                'mx-auto w-full min-w-0 flex-1 px-5 pt-5 pb-28 sm:px-7',
-                isTv ? 'max-w-[1640px] px-10 pt-7' : 'max-w-6xl',
+                'mx-auto w-full min-w-0 flex-1 px-5 pt-3.5 pb-24 sm:px-7',
+                isTv ? 'max-w-[1640px] px-10 pt-4' : 'max-w-6xl',
               )}
             >
               <Outlet />

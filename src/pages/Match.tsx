@@ -66,7 +66,23 @@ export default function MatchPage() {
   const { data: games = [] } = useGames();
   const { layoutMode } = useDisplayPrefs();
   const isWideShell = useIsWideShell();
-  const isWide = layoutMode !== 'mobile';
+  const [isLandscapeWin, setIsLandscapeWin] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 680 && window.innerWidth > window.innerHeight : false,
+  );
+  useEffect(() => {
+    const onResize = () => {
+      if (typeof window === 'undefined') return;
+      setIsLandscapeWin(window.innerWidth >= 680 && window.innerWidth > window.innerHeight);
+    };
+    onResize();
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+    };
+  }, []);
+  const isWide = layoutMode !== 'mobile' || isWideShell || isLandscapeWin;
 
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<'table' | 'chart'>('table');
@@ -326,70 +342,139 @@ export default function MatchPage() {
   return (
     <div className="-mx-4 -mt-4">
       <header
-        className="px-4 pt-3.5 pb-4"
+        className={cn('px-4', isWide ? 'pt-2 pb-2.5' : 'pt-3.5 pb-4')}
         style={{ background: `linear-gradient(180deg, ${alpha(m.game_color, 0.18)}, transparent)` }}
       >
-        {/* Fila 1: Barra superior de navegación y controles rápidos sin pisar jamás el título */}
-        <div className="flex items-center justify-between gap-1.5">
-          <button
-            type="button"
-            aria-label="Volver"
-            onClick={() => navigate(-1)}
-            className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 text-zinc-200 hover:bg-surface-2"
-          >
-            <ArrowLeft className="size-4" />
-          </button>
-
-          <div className="no-scrollbar flex items-center justify-end gap-1 overflow-x-auto sm:gap-1.5">
-            <WakeScreenToggle matchActive={active} suspendDim={panel !== null || pdfOpen || Boolean(roundEdit)} />
-            {!isWideShell && <CloudSyncButton compact />}
-            {!isWideShell && <QuickSchemeButton compact />}
-            {!isWideShell && <LayoutModeButton compact />}
-            {(game?.special_cards?.length ?? 0) > 0 && (
+        {isWide ? (
+          /* Cabecera compacta de 1 sola fila para Horizontal / Tablet / TV: ahorra >100px verticales para ver Jugadores + Teclado sin scroll */
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <button
                 type="button"
-                aria-label="Cartas especiales"
-                title="Consultar cartas y componentes especiales"
-                onClick={() => setPanel('cards')}
-                className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 hover:bg-surface-2"
+                aria-label="Volver"
+                onClick={() => navigate(-1)}
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 text-zinc-200 hover:bg-surface-2"
               >
-                <Layers className="size-4" />
+                <ArrowLeft className="size-4" />
               </button>
-            )}
-            {(
-              [
-                ['summary', 'Resumen', ListOrdered],
-                ['rules', 'Normas', BookOpen],
-                ['options', 'Más opciones', MoreHorizontal],
-              ] as const
-            ).map(([k, label, Icon]) => (
-              <button
-                key={k}
-                type="button"
-                aria-label={label}
-                onClick={() => setPanel(k)}
-                className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 hover:bg-surface-2"
-              >
-                <Icon className="size-4" />
-              </button>
-            ))}
-          </div>
-        </div>
+              <GameIcon game={game} emoji={m.game_emoji} color={m.game_color} className="size-9 shrink-0 rounded-xl" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                  <h1 className="truncate text-xl leading-tight font-extrabold text-zinc-50">{m.game_name}</h1>
+                  <span
+                    className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold tracking-[0.14em] uppercase"
+                    style={{
+                      color: active ? m.game_color : '#f59e0b',
+                      background: alpha(active ? m.game_color : '#f59e0b', 0.15),
+                    }}
+                  >
+                    {active ? `Ronda ${m.current_round}${isDice ? ' de 6' : ''}` : 'Partida terminada'}
+                  </span>
+                  <span className="hidden truncate text-xs text-zinc-400 lg:inline">· {matchRule(m)}</span>
+                </div>
+                <p className="truncate text-[11px] text-zinc-400 lg:hidden">{matchRule(m)}</p>
+              </div>
+            </div>
 
-        {/* Fila 2: Título del juego, ronda y resumen de reglas a ancho completo */}
-        <div className="mt-3 flex items-center gap-3">
-          <GameIcon game={game} emoji={m.game_emoji} color={m.game_color} className="size-11 shrink-0 rounded-xl" />
-          <div className="min-w-0 flex-1">
-            <p
-              className="text-[11px] font-extrabold tracking-[0.18em] uppercase"
-              style={{ color: active ? m.game_color : '#f59e0b' }}
-            >
-              {active ? `Ronda ${m.current_round}${isDice ? ' de 6' : ''}` : 'Partida terminada'}
-            </p>
-            <h1 className="truncate text-2xl leading-tight font-extrabold text-zinc-50">{m.game_name}</h1>
+            <div className="flex shrink-0 items-center justify-end gap-1.5">
+              <WakeScreenToggle matchActive={active} suspendDim={panel !== null || pdfOpen || Boolean(roundEdit)} />
+              {!isWideShell && <CloudSyncButton compact />}
+              {!isWideShell && <QuickSchemeButton compact />}
+              {!isWideShell && <LayoutModeButton compact />}
+              {(game?.special_cards?.length ?? 0) > 0 && (
+                <button
+                  type="button"
+                  aria-label="Cartas especiales"
+                  title="Consultar cartas y componentes especiales"
+                  onClick={() => setPanel('cards')}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 hover:bg-surface-2"
+                >
+                  <Layers className="size-4" />
+                </button>
+              )}
+              {(
+                [
+                  ['summary', 'Resumen', ListOrdered],
+                  ['rules', 'Normas', BookOpen],
+                  ['options', 'Más opciones', MoreHorizontal],
+                ] as const
+              ).map(([k, label, Icon]) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-label={label}
+                  onClick={() => setPanel(k)}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 hover:bg-surface-2"
+                >
+                  <Icon className="size-4" />
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-        <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{matchRule(m)}</p>
+        ) : (
+          /* Cabecera móvil vertical en 2 niveles para evitar solapamientos en pantallas estrechas */
+          <>
+            <div className="flex items-center justify-between gap-1.5">
+              <button
+                type="button"
+                aria-label="Volver"
+                onClick={() => navigate(-1)}
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 text-zinc-200 hover:bg-surface-2"
+              >
+                <ArrowLeft className="size-4" />
+              </button>
+
+              <div className="no-scrollbar flex items-center justify-end gap-1 overflow-x-auto sm:gap-1.5">
+                <WakeScreenToggle matchActive={active} suspendDim={panel !== null || pdfOpen || Boolean(roundEdit)} />
+                {!isWideShell && <CloudSyncButton compact />}
+                {!isWideShell && <QuickSchemeButton compact />}
+                {!isWideShell && <LayoutModeButton compact />}
+                {(game?.special_cards?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    aria-label="Cartas especiales"
+                    title="Consultar cartas y componentes especiales"
+                    onClick={() => setPanel('cards')}
+                    className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 hover:bg-surface-2"
+                  >
+                    <Layers className="size-4" />
+                  </button>
+                )}
+                {(
+                  [
+                    ['summary', 'Resumen', ListOrdered],
+                    ['rules', 'Normas', BookOpen],
+                    ['options', 'Más opciones', MoreHorizontal],
+                  ] as const
+                ).map(([k, label, Icon]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-label={label}
+                    onClick={() => setPanel(k)}
+                    className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-surface/80 hover:bg-surface-2"
+                  >
+                    <Icon className="size-4" />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-3 flex items-center gap-3">
+              <GameIcon game={game} emoji={m.game_emoji} color={m.game_color} className="size-11 shrink-0 rounded-xl" />
+              <div className="min-w-0 flex-1">
+                <p
+                  className="text-[11px] font-extrabold tracking-[0.18em] uppercase"
+                  style={{ color: active ? m.game_color : '#f59e0b' }}
+                >
+                  {active ? `Ronda ${m.current_round}${isDice ? ' de 6' : ''}` : 'Partida terminada'}
+                </p>
+                <h1 className="truncate text-2xl leading-tight font-extrabold text-zinc-50">{m.game_name}</h1>
+              </div>
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{matchRule(m)}</p>
+          </>
+        )}
       </header>
 
       <div className="space-y-4 px-4">
@@ -457,86 +542,250 @@ export default function MatchPage() {
               </div>
             )}
           </div>
-        ) : (
-          <div className={cn('space-y-4', isWide && 'grid grid-cols-12 items-start gap-6 space-y-0')}>
-            <div className={cn('space-y-4', isWide && 'col-span-6')}>
-              <div>
-                {active && (
-                  <p className="mb-1.5 text-[11px] font-medium text-zinc-400">
-                    Toca cualquier jugador para puntuarle en cualquier momento:
+        ) : isWide ? (
+          /* VISTA HORIZONTAL / TABLET / TV:
+             - Izquierda: Todos los jugadores de un vistazo en rejilla adaptable (sin scroll horizontal)
+             - Derecha: Teclado compacto para puntuar sin desplazarse
+             - Abajo del todo (ancho completo): Marcador por rondas y Evolución */
+          <div className="space-y-5">
+            <div className="grid grid-cols-12 items-stretch gap-4 lg:gap-5">
+              {/* IZQUIERDA: Panel de Jugadores */}
+              <div className="card col-span-6 flex flex-col justify-between p-3 sm:p-3.5">
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <p className="text-[11px] font-extrabold tracking-[0.14em] text-zinc-400 uppercase">
+                      Jugadores ({m.players.length})
+                    </p>
+                    {active && (
+                      <span className="truncate text-[11px] text-zinc-500">
+                        Toca un jugador para puntuarle
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    className={cn(
+                      'grid gap-2',
+                      m.players.length <= 2
+                        ? 'grid-cols-1 sm:grid-cols-2'
+                        : m.players.length <= 6
+                          ? 'grid-cols-2'
+                          : m.players.length <= 9
+                            ? 'grid-cols-3'
+                            : 'grid-cols-4',
+                    )}
+                  >
+                    {m.players.map((p) => {
+                      const isTarget = active && p.id === target.id;
+                      const isTurn = active && p.id === turn.id;
+                      const alreadyScored = active && scoredInOpenRound.has(p.id);
+                      const rankRow = m.ranking.find((r) => r.player_id === p.id);
+                      const pos = rankRow?.position ?? null;
+                      const dense = m.players.length >= 7;
+                      const subInfo = summaryLine(m, m.totals[p.id]);
+
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          disabled={!active}
+                          onClick={() => setSelected(p.id)}
+                          aria-pressed={isTarget}
+                          aria-label={`Elegir a ${p.name} (${fmt(m.totals[p.id])})`}
+                          className={cn(
+                            'relative flex items-center gap-2.5 rounded-2xl border bg-surface-2/45 text-left transition-all active:scale-[0.98]',
+                            dense ? 'px-2.5 py-2' : 'px-3 py-2.5',
+                            isTarget
+                              ? 'border-2 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.6)]'
+                              : 'border-line hover:border-line-strong hover:bg-surface-2/80',
+                          )}
+                          style={
+                            isTarget
+                              ? { borderColor: p.color, background: alpha(p.color, 0.16) }
+                              : undefined
+                          }
+                        >
+                          <div className="relative shrink-0">
+                            <PlayerAvatar avatar={p.avatar} color={p.color} size={dense ? 'sm' : 'md'} />
+                            {alreadyScored && (
+                              <span
+                                title="Ya puntuó en esta ronda (puedes sumarle más)"
+                                className="absolute -top-1 -left-1 flex size-4 items-center justify-center rounded-full bg-emerald-500 text-zinc-950 shadow"
+                              >
+                                <Check className="size-2.5 stroke-[3]" />
+                              </span>
+                            )}
+                            {leaders.has(p.id) && (
+                              <span
+                                title="Líder actual"
+                                className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-amber-400 text-zinc-950 shadow"
+                              >
+                                <Trophy className="size-2.5 stroke-[2.5]" />
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              {hasAnyScores && pos !== null && (
+                                <span
+                                  className={cn(
+                                    'shrink-0 font-mono text-[10px] font-extrabold',
+                                    pos === 1 ? 'text-amber-400' : 'text-zinc-500',
+                                  )}
+                                >
+                                  {pos}º
+                                </span>
+                              )}
+                              <span className={cn('truncate font-bold text-zinc-100', dense ? 'text-xs' : 'text-sm')}>
+                                {p.name}
+                              </span>
+                            </div>
+                            {!dense && subInfo && (
+                              <p className="truncate text-[11px] text-zinc-400">{subInfo}</p>
+                            )}
+                            {isTurn && (
+                              <span
+                                className="mt-1 inline-block rounded-full px-1.5 py-0.5 text-[9px] leading-none font-extrabold uppercase"
+                                style={{ background: alpha(p.color, 0.22), color: p.color }}
+                              >
+                                Turno
+                              </span>
+                            )}
+                          </div>
+
+                          <span
+                            className={cn(
+                              'shrink-0 font-mono leading-none font-extrabold',
+                              dense ? 'text-lg' : 'text-2xl',
+                            )}
+                            style={{ color: p.color }}
+                          >
+                            {fmt(m.totals[p.id])}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {openRound && active && (
+                  <p className="mt-2.5 text-[11px] text-zinc-500">
+                    Ronda {m.current_round}: {scoredInOpenRound.size} de {m.players.length} jugadores anotados.
                   </p>
                 )}
-                <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-                  {m.players.map((p) => {
-                    const isTarget = active && p.id === target.id;
-                    const isTurn = active && p.id === turn.id;
-                    const alreadyScored = active && scoredInOpenRound.has(p.id);
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        disabled={!active}
-                        onClick={() => setSelected(p.id)}
-                        aria-pressed={isTarget}
-                        aria-label={`Elegir a ${p.name} (${fmt(m.totals[p.id])})`}
-                        className={cn(
-                          'relative flex w-[72px] shrink-0 flex-col items-center rounded-2xl border bg-surface px-1.5 pt-2 pb-2 transition-transform active:scale-95',
-                          isTarget ? 'border-2 shadow-lg' : 'border-line hover:border-line-strong',
-                        )}
-                        style={isTarget ? { borderColor: p.color, background: alpha(p.color, 0.14) } : undefined}
-                      >
-                        {leaders.has(p.id) && <Trophy className="absolute top-1 right-1 size-3 text-amber-400" />}
-                        {alreadyScored && (
-                          <span
-                            title="Ya puntuó en esta ronda (puedes sumarle más)"
-                            className="absolute top-1 left-1 flex size-3.5 items-center justify-center rounded-full bg-emerald-500/25 text-emerald-300"
-                          >
-                            <Check className="size-2.5" />
-                          </span>
-                        )}
-                        <PlayerAvatar avatar={p.avatar} color={p.color} size="sm" />
-                        <span className="mt-1 w-full truncate text-center text-[11px] font-semibold">{p.name}</span>
-                        <span className="font-mono text-sm font-bold" style={{ color: p.color }}>
-                          {fmt(m.totals[p.id])}
-                        </span>
-                        {isTurn && (
-                          <span
-                            title="Turno sugerido"
-                            className="absolute -bottom-px h-1 w-6 rounded-full"
-                            style={{ background: p.color }}
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
 
-              {active ? (
-                <ScoreKeypad
-                  match={m}
-                  target={target}
-                  isTurn={target.id === turn.id}
-                  turnName={turn.name}
-                  alreadyScoredInRound={scoredInOpenRound.has(target.id)}
-                  busy={busy}
-                  canUndo={m.rounds.length > 0}
-                  onSelectPlayer={(pid) => setSelected(pid)}
-                  onSubmit={(value) => score.mutate({ pid: target.id, value })}
-                  onUndo={() => undo.mutate(undefined)}
-                  onSkip={() => skip.mutate(target.id)}
-                  onThird={() =>
-                    m.settings.entry_mode === 'round'
-                      ? setRoundEdit({ round: openRound, number: m.current_round, edit: false })
-                      : setPanel('summary')
-                  }
-                />
-              ) : (
-                finishedBanner
-              )}
+              {/* DERECHA: Recuadro compacto para Puntuar */}
+              <div className="col-span-6">
+                {active ? (
+                  <ScoreKeypad
+                    compact
+                    match={m}
+                    target={target}
+                    isTurn={target.id === turn.id}
+                    turnName={turn.name}
+                    alreadyScoredInRound={scoredInOpenRound.has(target.id)}
+                    busy={busy}
+                    canUndo={m.rounds.length > 0}
+                    onSelectPlayer={(pid) => setSelected(pid)}
+                    onSubmit={(value) => score.mutate({ pid: target.id, value })}
+                    onUndo={() => undo.mutate(undefined)}
+                    onSkip={() => skip.mutate(target.id)}
+                    onThird={() =>
+                      m.settings.entry_mode === 'round'
+                        ? setRoundEdit({ round: openRound, number: m.current_round, edit: false })
+                        : setPanel('summary')
+                    }
+                  />
+                ) : (
+                  finishedBanner
+                )}
+              </div>
             </div>
 
-            <div className={cn(isWide && 'col-span-6')}>{classicTableSection}</div>
+            {/* ABAJO DEL TODO (ancho completo): Marcador por rondas y Evolución */}
+            <div>{classicTableSection}</div>
+          </div>
+        ) : (
+          /* VISTA VERTICAL MÓVIL */
+          <div className="space-y-4">
+            <div>
+              {active && (
+                <p className="mb-1.5 text-[11px] font-medium text-zinc-400">
+                  Toca cualquier jugador para puntuarle en cualquier momento:
+                </p>
+              )}
+              <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+                {m.players.map((p) => {
+                  const isTarget = active && p.id === target.id;
+                  const isTurn = active && p.id === turn.id;
+                  const alreadyScored = active && scoredInOpenRound.has(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      disabled={!active}
+                      onClick={() => setSelected(p.id)}
+                      aria-pressed={isTarget}
+                      aria-label={`Elegir a ${p.name} (${fmt(m.totals[p.id])})`}
+                      className={cn(
+                        'relative flex w-[72px] shrink-0 flex-col items-center rounded-2xl border bg-surface px-1.5 pt-2 pb-2 transition-transform active:scale-95',
+                        isTarget ? 'border-2 shadow-lg' : 'border-line hover:border-line-strong',
+                      )}
+                      style={isTarget ? { borderColor: p.color, background: alpha(p.color, 0.14) } : undefined}
+                    >
+                      {leaders.has(p.id) && <Trophy className="absolute top-1 right-1 size-3 text-amber-400" />}
+                      {alreadyScored && (
+                        <span
+                          title="Ya puntuó en esta ronda (puedes sumarle más)"
+                          className="absolute top-1 left-1 flex size-3.5 items-center justify-center rounded-full bg-emerald-500/25 text-emerald-300"
+                        >
+                          <Check className="size-2.5" />
+                        </span>
+                      )}
+                      <PlayerAvatar avatar={p.avatar} color={p.color} size="sm" />
+                      <span className="mt-1 w-full truncate text-center text-[11px] font-semibold">{p.name}</span>
+                      <span className="font-mono text-sm font-bold" style={{ color: p.color }}>
+                        {fmt(m.totals[p.id])}
+                      </span>
+                      {isTurn && (
+                        <span
+                          title="Turno sugerido"
+                          className="absolute -bottom-px h-1 w-6 rounded-full"
+                          style={{ background: p.color }}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {active ? (
+              <ScoreKeypad
+                match={m}
+                target={target}
+                isTurn={target.id === turn.id}
+                turnName={turn.name}
+                alreadyScoredInRound={scoredInOpenRound.has(target.id)}
+                busy={busy}
+                canUndo={m.rounds.length > 0}
+                onSelectPlayer={(pid) => setSelected(pid)}
+                onSubmit={(value) => score.mutate({ pid: target.id, value })}
+                onUndo={() => undo.mutate(undefined)}
+                onSkip={() => skip.mutate(target.id)}
+                onThird={() =>
+                  m.settings.entry_mode === 'round'
+                    ? setRoundEdit({ round: openRound, number: m.current_round, edit: false })
+                    : setPanel('summary')
+                }
+              />
+            ) : (
+              finishedBanner
+            )}
+
+            <div>{classicTableSection}</div>
           </div>
         )}
       </div>

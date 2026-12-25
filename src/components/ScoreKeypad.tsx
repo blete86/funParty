@@ -13,6 +13,8 @@ interface Props {
   alreadyScoredInRound?: boolean;
   busy: boolean;
   canUndo: boolean;
+  /** Modo compacto horizontal (Tablet / TV / Paisaje) para que todo el teclado entre sin hacer scroll. */
+  compact?: boolean;
   onSelectPlayer?: (playerId: string) => void;
   onSubmit: (value: number) => void;
   onUndo: () => void;
@@ -28,6 +30,7 @@ export function ScoreKeypad({
   alreadyScoredInRound = false,
   busy,
   canUndo,
+  compact = false,
   onSelectPlayer,
   onSubmit,
   onUndo,
@@ -125,13 +128,16 @@ export function ScoreKeypad({
     : `Puntuando libremente (turno sugerido: ${turnName})`;
 
   const header = (
-    <div className="flex items-center gap-2.5">
+    <div className="flex items-center gap-2">
       {onSelectPlayer && match.players.length > 1 && (
         <button
           type="button"
           aria-label="Jugador anterior"
           onClick={() => cyclePlayer(-1)}
-          className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-2/70 text-zinc-300 hover:bg-surface-2"
+          className={cn(
+            'flex shrink-0 items-center justify-center rounded-xl border border-line bg-surface-2/70 text-zinc-300 hover:bg-surface-2',
+            compact ? 'size-7' : 'size-8',
+          )}
         >
           <ChevronLeft className="size-4" />
         </button>
@@ -139,13 +145,15 @@ export function ScoreKeypad({
       <PlayerAvatar
         avatar={target.avatar}
         color={target.color}
-        size="lg"
+        size={compact ? 'md' : 'lg'}
         className="ring-2 ring-offset-2 ring-offset-surface"
       />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[10px] font-bold tracking-[0.14em] text-zinc-500 uppercase">{subtitleLabel}</p>
-        <p className="truncate text-2xl font-extrabold">{target.name}</p>
-        <p className="text-[13px] text-zinc-400">
+        <p className={cn('truncate font-extrabold leading-tight', compact ? 'text-lg sm:text-xl' : 'text-2xl')}>
+          {target.name}
+        </p>
+        <p className={cn('text-zinc-400', compact ? 'text-xs' : 'text-[13px]')}>
           Total <b className="font-mono text-zinc-200">{fmt(total)}</b> {s.entry_label}
           {left !== null && <> · faltan {fmt(Math.max(0, left))}</>}
           {alreadyScoredInRound && (
@@ -160,7 +168,10 @@ export function ScoreKeypad({
           type="button"
           aria-label="Siguiente jugador"
           onClick={() => cyclePlayer(1)}
-          className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-line bg-surface-2/70 text-zinc-300 hover:bg-surface-2"
+          className={cn(
+            'flex shrink-0 items-center justify-center rounded-xl border border-line bg-surface-2/70 text-zinc-300 hover:bg-surface-2',
+            compact ? 'size-7' : 'size-8',
+          )}
         >
           <ChevronRight className="size-4" />
         </button>
@@ -168,7 +179,10 @@ export function ScoreKeypad({
       {s.default_entry == null && (
         <div className="pl-1 text-right">
           <p className="text-[10px] font-bold tracking-wider text-zinc-500 uppercase">{countdown ? 'Paga' : 'Puntos'}</p>
-          <p className="font-mono text-3xl font-extrabold sm:text-4xl" style={{ color: target.color }}>
+          <p
+            className={cn('font-mono leading-none font-extrabold', compact ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl')}
+            style={{ color: target.color }}
+          >
             {calcMode ? fmt(value) : `${negative && raw ? '-' : ''}${raw || '0'}`}
           </p>
         </div>
@@ -177,53 +191,69 @@ export function ScoreKeypad({
   );
 
   const actions = (
-    <div className="grid grid-cols-3 gap-2">
+    <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
       <button
+        type="button"
         onClick={() => {
           haptic(12);
           onUndo();
         }}
         disabled={!canUndo || busy}
-        className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-2/60 text-sm disabled:opacity-40"
+        className={cn(
+          'flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-2/60 disabled:opacity-40',
+          compact ? 'h-9 text-xs font-semibold' : 'h-11 text-sm',
+        )}
       >
-        <Undo2 className="size-4" /> Deshacer
+        <Undo2 className="size-3.5" /> Deshacer
       </button>
       <button
+        type="button"
         onClick={() => {
           haptic(12);
           onSkip();
         }}
         disabled={busy}
-        className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-2/60 text-sm disabled:opacity-40"
+        className={cn(
+          'flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-2/60 disabled:opacity-40',
+          compact ? 'h-9 text-xs font-semibold' : 'h-11 text-sm',
+        )}
       >
-        <SkipForward className="size-4" /> {roundMode ? 'Anotar 0' : 'Pasar turno'}
+        <SkipForward className="size-3.5" /> {roundMode ? 'Anotar 0' : 'Pasar turno'}
       </button>
       <button
+        type="button"
         onClick={onThird}
-        className="flex h-11 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-2/60 text-sm"
+        className={cn(
+          'flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-2/60',
+          compact ? 'h-9 text-xs font-semibold' : 'h-11 text-sm',
+        )}
       >
-        <ListOrdered className="size-4" /> {roundMode ? 'Ronda' : 'Resumen'}
+        <ListOrdered className="size-3.5" /> {roundMode ? 'Ronda' : 'Resumen'}
       </button>
     </div>
   );
 
   if (s.default_entry != null) {
     return (
-      <div className="card space-y-3 p-3.5">
+      <div className={cn('card', compact ? 'space-y-2.5 p-3' : 'space-y-3 p-3.5')}>
         {header}
         <button
+          type="button"
           onClick={() => {
             haptic(20);
             onSubmit(s.default_entry!);
           }}
           disabled={busy}
-          className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl text-base font-bold text-white disabled:opacity-60"
+          className={cn(
+            'flex w-full items-center justify-center gap-2 rounded-2xl font-bold text-white disabled:opacity-60',
+            compact ? 'h-12 text-sm sm:text-base' : 'h-14 text-base',
+          )}
           style={{ background: target.color }}
         >
           <Trophy className="size-5" /> {target.name} gana (+{s.default_entry} {s.entry_label})
         </button>
         <p className="text-center text-xs text-zinc-500">
-          Puedes elegir a cualquier jugador arriba o con ◀ ▶ antes de pulsar.
+          Puedes elegir a cualquier jugador a la izquierda o con ◀ ▶ antes de pulsar.
         </p>
         {actions}
       </div>
@@ -246,11 +276,11 @@ export function ScoreKeypad({
     : '';
 
   return (
-    <div className="card space-y-3 p-3.5">
+    <div className={cn('card', compact ? 'space-y-2 p-2.5 sm:p-3' : 'space-y-3 p-3.5')}>
       {header}
 
       {calcMode && (
-        <div className="flex items-center justify-between rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-1.5 text-xs">
+        <div className="flex items-center justify-between rounded-xl border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 text-xs">
           <span className="truncate font-mono text-violet-100">
             {expressionPreview || 'Modo sumar cartas: escribe un valor y pulsa + o −'}
           </span>
@@ -277,7 +307,10 @@ export function ScoreKeypad({
             }
           }}
           title={`Anotar 0 ${s.entry_label} directamente a ${target.name}`}
-          className="h-8 rounded-full border border-violet-500/40 bg-violet-500/15 px-3 font-mono text-xs font-bold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40"
+          className={cn(
+            'rounded-full border border-violet-500/40 bg-violet-500/15 font-mono text-xs font-bold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40',
+            compact ? 'h-7 px-2.5' : 'h-8 px-3',
+          )}
         >
           0
         </button>
@@ -286,7 +319,10 @@ export function ScoreKeypad({
             key={n}
             type="button"
             onClick={() => add(n)}
-            className="h-8 rounded-full border border-line px-3 font-mono text-xs text-zinc-300 hover:bg-surface-2"
+            className={cn(
+              'rounded-full border border-line font-mono text-xs text-zinc-300 hover:bg-surface-2',
+              compact ? 'h-7 px-2.5' : 'h-8 px-3',
+            )}
           >
             +{n}
           </button>
@@ -299,7 +335,10 @@ export function ScoreKeypad({
             setNegative(false);
             setTerms([]);
           }}
-          className="h-8 rounded-full border border-line px-3 text-xs text-zinc-300 hover:bg-surface-2"
+          className={cn(
+            'rounded-full border border-line text-xs text-zinc-300 hover:bg-surface-2',
+            compact ? 'h-7 px-2.5' : 'h-8 px-3',
+          )}
         >
           Borrar
         </button>
@@ -310,7 +349,8 @@ export function ScoreKeypad({
           aria-pressed={calcMode}
           title="Alternar modo calculadora para ir sumando varias cartas (+ / −)"
           className={cn(
-            'ml-auto inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold transition-colors',
+            'ml-auto inline-flex items-center gap-1 rounded-full border px-2.5 text-xs font-semibold transition-colors',
+            compact ? 'h-7' : 'h-8',
             calcMode
               ? 'border-cyan-500/50 bg-cyan-500/15 text-cyan-200'
               : 'border-line text-zinc-400 hover:bg-surface-2 hover:text-zinc-200',
@@ -322,12 +362,13 @@ export function ScoreKeypad({
       </div>
 
       {calcMode && !countdown && (
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => pushTermWithSign(false)}
             className={cn(
-              'h-10 rounded-xl border font-mono text-base font-bold transition-colors',
+              'rounded-xl border font-mono font-bold transition-colors',
+              compact ? 'h-8 text-xs' : 'h-10 text-base',
               !negative
                 ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
                 : 'border-line bg-surface-2 text-zinc-300',
@@ -339,7 +380,8 @@ export function ScoreKeypad({
             type="button"
             onClick={() => pushTermWithSign(true)}
             className={cn(
-              'h-10 rounded-xl border font-mono text-base font-bold transition-colors',
+              'rounded-xl border font-mono font-bold transition-colors',
+              compact ? 'h-8 text-xs' : 'h-10 text-base',
               negative
                 ? 'border-rose-500/45 bg-rose-500/15 text-rose-200'
                 : 'border-line bg-surface-2 text-zinc-300',
@@ -350,13 +392,16 @@ export function ScoreKeypad({
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className={cn('grid grid-cols-3', compact ? 'gap-1.5' : 'gap-2')}>
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
           <button
             key={d}
             type="button"
             onClick={() => press(d)}
-            className="h-12 rounded-xl bg-surface-2 font-mono text-xl font-semibold hover:bg-surface-3 active:scale-95"
+            className={cn(
+              'rounded-xl bg-surface-2 font-mono font-semibold hover:bg-surface-3 active:scale-95',
+              compact ? 'h-9 text-lg min-[1100px]:h-10 min-[1100px]:text-xl' : 'h-12 text-xl',
+            )}
           >
             {d}
           </button>
@@ -370,7 +415,8 @@ export function ScoreKeypad({
           }}
           disabled={countdown}
           className={cn(
-            'h-12 rounded-xl bg-surface-2 font-mono text-xl hover:bg-surface-3 disabled:opacity-40',
+            'rounded-xl bg-surface-2 font-mono hover:bg-surface-3 disabled:opacity-40',
+            compact ? 'h-9 text-lg min-[1100px]:h-10 min-[1100px]:text-xl' : 'h-12 text-xl',
             negative && 'bg-rose-500/20 text-rose-300',
           )}
         >
@@ -379,7 +425,10 @@ export function ScoreKeypad({
         <button
           type="button"
           onClick={() => press('0')}
-          className="h-12 rounded-xl bg-surface-2 font-mono text-xl font-semibold hover:bg-surface-3 active:scale-95"
+          className={cn(
+            'rounded-xl bg-surface-2 font-mono font-semibold hover:bg-surface-3 active:scale-95',
+            compact ? 'h-9 text-lg min-[1100px]:h-10 min-[1100px]:text-xl' : 'h-12 text-xl',
+          )}
         >
           0
         </button>
@@ -389,11 +438,14 @@ export function ScoreKeypad({
           onClick={() => {
             haptic(8);
             if (raw) setRaw((r) => r.slice(0, -1));
-            else if (calcMode && terms.length) setTerms((t) => t.slice(0, -1));
+            else if (calcMode && terms.length) setTerms((t) => t.slice(t.length ? 0 : 0, -1));
           }}
-          className="flex h-12 items-center justify-center rounded-xl bg-surface-2 hover:bg-surface-3"
+          className={cn(
+            'flex items-center justify-center rounded-xl bg-surface-2 hover:bg-surface-3',
+            compact ? 'h-9 min-[1100px]:h-10' : 'h-12',
+          )}
         >
-          <Delete className="size-5" />
+          <Delete className={cn(compact ? 'size-4' : 'size-5')} />
         </button>
       </div>
 
@@ -401,7 +453,10 @@ export function ScoreKeypad({
         type="button"
         onClick={submit}
         disabled={!hasCalculableValue || busy}
-        className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl text-base font-bold text-white transition-opacity disabled:opacity-45"
+        className={cn(
+          'flex w-full items-center justify-center gap-2 rounded-2xl font-bold text-white transition-opacity disabled:opacity-45',
+          compact ? 'h-10 text-sm sm:h-11 sm:text-base' : 'h-14 text-base',
+        )}
         style={{ background: !hasCalculableValue ? alpha(target.color, 0.55) : target.color }}
       >
         <Plus className="size-4" />
