@@ -102,3 +102,5 @@ export function playTimerBeep(kind: 'tic' | 'warn' | 'urgent' | 'end') {
     // ignore
   }
 }
+
+export const playWinnerFanfare = playVictorySound;

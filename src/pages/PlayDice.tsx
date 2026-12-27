@@ -27,7 +27,7 @@ import { DICE_FACE_BY_KEY, DICE_FACES, type DiceFaceKey, type DiceFaceSpec } fro
 import { keys, useInvalidate, usePlayers } from '../hooks/queries';
 import { api } from '../lib/api';
 import { PLAYER_COLORS } from '../lib/constants';
-import { haptic, playWinnerFanfare } from '../lib/sound';
+import { haptic, playVictorySound } from '../lib/sound';
 import { alpha, cn } from '../lib/utils';
 
 const ALL_FACE_KEYS: DiceFaceKey[] = ['black7', 'red8', 'j', 'q', 'k', 'ace'];
@@ -400,7 +400,7 @@ export default function PlayDicePage() {
     finalMatrix: Record<string, Partial<Record<DiceFaceKey, number>>>,
   ) {
     setPhase('finished');
-    if (soundOn) playWinnerFanfare();
+    if (soundOn) playVictorySound();
 
     if (!recordInStats) return;
     try {
