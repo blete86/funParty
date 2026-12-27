@@ -343,21 +343,33 @@ export default function GameDetail() {
 
       <div className="space-y-6 px-4">
         <div className="flex flex-wrap gap-2">
-          <Link
-            to={`/nueva?juego=${encodeURIComponent(game.id)}`}
-            className="flex h-12 min-w-[135px] flex-1 items-center justify-center gap-2 rounded-2xl text-base font-bold text-white shadow-md transition-transform active:scale-[0.99]"
-            style={{ background: accent }}
-          >
-            <Play className="size-4 fill-current" /> {game.id === 'cubilete' ? 'Marcador' : 'Jugar'}
-          </Link>
-          {game.id === 'cubilete' && (
-            <Link
-              to="/jugar"
-              className="flex h-12 min-w-[150px] flex-1 items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/20 px-3 text-sm font-extrabold text-amber-200 shadow-md transition-transform hover:bg-amber-500/30 active:scale-[0.99]"
-            >
-              <Gamepad2 className="size-4 text-amber-300" /> Jugar interactivo / CPU
-            </Link>
-          )}
+          {(() => {
+            const arcadeMap: Record<string, string> = {
+              cubilete: 'poker_dice',
+              flip7: 'flip7',
+              skyjo: 'skyjo',
+            };
+            const arcadeId = arcadeMap[game.id];
+            return (
+              <>
+                <Link
+                  to={`/nueva?juego=${encodeURIComponent(game.id)}`}
+                  className="flex h-12 min-w-[135px] flex-1 items-center justify-center gap-2 rounded-2xl text-base font-bold text-white shadow-md transition-transform active:scale-[0.99]"
+                  style={{ background: accent }}
+                >
+                  <Play className="size-4 fill-current" /> {arcadeId ? 'Marcador' : 'Jugar'}
+                </Link>
+                {arcadeId && (
+                  <Link
+                    to={`/jugar?juego=${arcadeId}`}
+                    className="flex h-12 min-w-[150px] flex-1 items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/20 px-3 text-sm font-extrabold text-amber-200 shadow-md transition-transform hover:bg-amber-500/30 active:scale-[0.99]"
+                  >
+                    <Gamepad2 className="size-4 text-amber-300" /> Jugar interactivo / CPU
+                  </Link>
+                )}
+              </>
+            );
+          })()}
 
           <button
             type="button"

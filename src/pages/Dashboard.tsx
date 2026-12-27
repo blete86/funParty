@@ -298,7 +298,7 @@ export default function Dashboard() {
             to="/jugar"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 text-xs font-extrabold text-amber-200 hover:bg-amber-500/25"
           >
-            <Gamepad2 className="size-4" /> Ir a Jugar Dados
+            <Gamepad2 className="size-4" /> Ir al Salón Jugar
           </Link>
         </div>
 

@@ -118,8 +118,8 @@ export function fitCardImageToShape(file: File, shape: SpecialCardShape = 'rect'
 
       const cw = x1 - x0 + 1;
       const ch = y1 - y0 + 1;
-      const targetW = shape === 'square' ? 360 : 320;
-      const targetH = shape === 'square' ? 360 : 400;
+      const targetW = shape === 'square' ? 360 : 272;
+      const targetH = shape === 'square' ? 360 : 378;
 
       const out = document.createElement('canvas');
       out.width = targetW;
@@ -217,8 +217,8 @@ export function SpecialCardThumbnail({
         ? 'h-[116px] w-[116px] rounded-2xl'
         : 'h-[80px] w-[80px] rounded-xl'
       : size === 'lg'
-        ? 'h-[130px] w-[104px] rounded-2xl'
-        : 'h-[90px] w-[72px] rounded-xl';
+        ? 'h-32 w-24 rounded-2xl'
+        : 'h-[86px] w-[62px] rounded-xl';
 
   if (card.image && !imgFailed) {
     return (
@@ -353,7 +353,7 @@ export function SpecialCardsSection({
                     shape === 'rect' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-zinc-200',
                   )}
                 >
-                  <RectangleVertical className="size-3" /> 4:5
+                  <RectangleVertical className="size-3" /> Naipe
                 </button>
                 <button
                   type="button"

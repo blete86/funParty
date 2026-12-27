@@ -17,10 +17,10 @@ import { VoiceButton } from './VoiceButton';
 const NAV = [
   { to: '/', label: 'Inicio', icon: Home, end: true },
   { to: '/juegos', label: 'Juegos', icon: Library },
-  { to: '/jugar', label: 'Jugar', icon: Gamepad2 },
   { to: '/nueva', label: 'Nueva', icon: PlusCircle },
   { to: '/reloj', label: 'Reloj', icon: Timer },
   { to: '/dashboard', label: 'Stats', icon: BarChart3 },
+  { to: '/jugar', label: 'Jugar', icon: Gamepad2 },
   { to: '/ajustes', label: 'Ajustes', icon: Settings },
 ];
 
