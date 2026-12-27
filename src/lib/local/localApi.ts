@@ -61,6 +61,8 @@ export async function createLocalApi(): Promise<Api & { backup: Backup; repo: Lo
       remove: (id) => run(() => svc.matches.remove(id)),
       score: (id, pid, value) => run<Match>(() => svc.matches.score(id, pid, value)),
       setDiceCell: (id, pid, face, count) => run<Match>(() => svc.matches.setDiceCell(id, pid, face, count)),
+      submitTrickBid: (id, payload, editRid) => run<Match>(() => svc.matches.submitTrickBid(id, payload, editRid)),
+      setTiebreak: (id, notes) => run<Match>(() => svc.matches.setTiebreak(id, notes)),
       setStarter: (id, starterPid) => run<Match>(() => svc.matches.setStarter(id, starterPid)),
       skip: (id, targetPid) => run<Match>(() => svc.matches.skip(id, targetPid)),
       undo: (id) => run<Match>(() => svc.matches.undo(id)),

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Cloud, Home, Library, Loader2, Monitor, Moon, PlusCircle, RotateCw, Settings, Smartphone, Sun, Tablet, Timer } from 'lucide-react';
+import { BarChart3, Cloud, Gamepad2, Home, Library, Loader2, Monitor, Moon, PlusCircle, RotateCw, Settings, Smartphone, Sun, Tablet, Timer } from 'lucide-react';
 import { motion } from 'motion/react';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
@@ -17,6 +17,7 @@ import { VoiceButton } from './VoiceButton';
 const NAV = [
   { to: '/', label: 'Inicio', icon: Home, end: true },
   { to: '/juegos', label: 'Juegos', icon: Library },
+  { to: '/jugar', label: 'Jugar', icon: Gamepad2 },
   { to: '/nueva', label: 'Nueva', icon: PlusCircle },
   { to: '/reloj', label: 'Reloj', icon: Timer },
   { to: '/dashboard', label: 'Stats', icon: BarChart3 },
@@ -360,10 +361,10 @@ export function AppShell() {
                       cn(
                         'relative flex flex-1 flex-col items-center justify-center gap-0.5 font-bold transition-colors',
                         isPrisma
-                          ? 'h-[52px] rounded-full text-[10px]'
+                          ? 'h-[52px] rounded-full text-[9.5px] min-[400px]:text-[10px]'
                           : isNova
-                            ? 'h-[56px] rounded-2xl text-[10.5px]'
-                            : 'h-[60px] text-[10.5px]',
+                            ? 'h-[56px] rounded-2xl text-[9.5px] min-[400px]:text-[10.5px]'
+                            : 'h-[60px] text-[9.5px] min-[400px]:text-[10.5px]',
                         isActive
                           ? isPrisma || isNova
                             ? 'text-white'

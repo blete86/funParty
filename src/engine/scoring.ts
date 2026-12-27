@@ -16,6 +16,10 @@ export function isDiceMatrix(match: Pick<MatchDoc, 'settings'>): boolean {
   return match.settings.mode === 'dice_matrix';
 }
 
+export function isTrickBid(match: Pick<MatchDoc, 'settings'>): boolean {
+  return match.settings.mode === 'trick_bid';
+}
+
 export function ensureDiceRounds(match: MatchDoc): Round[] {
   if (!isDiceMatrix(match)) return match.rounds;
   const byId = new Map(match.rounds.map((r) => [r.id, r]));
@@ -52,12 +56,27 @@ export function computeRanking(
   prevPositions?: Map<string, number> | null,
 ): RankingRow[] {
   const high = match.settings.win_condition === 'high';
-  const order = match.players.map((p, i) => ({ id: p.id, i, total: totals[p.id] }));
-  order.sort((a, b) => (high ? b.total - a.total : a.total - b.total) || a.i - b.i);
+  const tb = match.tiebreak_notes ?? {};
+  const order = match.players.map((p, i) => ({
+    id: p.id,
+    i,
+    total: totals[p.id],
+    tbVal: typeof tb[p.id] === 'number' && Number.isFinite(tb[p.id]) ? tb[p.id] : null,
+  }));
+  order.sort((a, b) => {
+    const diff = high ? b.total - a.total : a.total - b.total;
+    if (diff !== 0) return diff;
+    if (a.tbVal !== null && b.tbVal !== null && a.tbVal !== b.tbVal) {
+      return high ? b.tbVal - a.tbVal : a.tbVal - b.tbVal;
+    }
+    return a.i - b.i;
+  });
   const rows: RankingRow[] = [];
   order.forEach((o, idx) => {
     const prev = rows[idx - 1];
-    const position = prev && prev.total === o.total ? prev.position : idx + 1;
+    const prevTb = idx > 0 ? order[idx - 1].tbVal : null;
+    const sameTie = prev && prev.total === o.total && (o.tbVal === null || prevTb === null || o.tbVal === prevTb);
+    const position = sameTie ? prev.position : idx + 1;
     const prevPos = prevPositions?.get(o.id);
     const delta = prevPos !== undefined ? prevPos - position : null;
     rows.push({ player_id: o.id, total: o.total, position, delta });
@@ -447,5 +466,126 @@ export function reopen(match: MatchDoc): MatchDoc {
     );
   }
   match.manually_finished = false;
+  return settleStatus(match);
+}
+
+
+export interface TrickBidPlayerInput {
+  player_id: string;
+  bid: number | null;
+  tricks_won: number;
+  extra_penalty?: number;
+  saboteur?: boolean;
+}
+
+export interface TrickBidRoundPayload {
+  double_penalty?: boolean;
+  cards_dealt?: number | null;
+  entries: TrickBidPlayerInput[];
+}
+
+export function computeTrickBidPenalty(
+  item: TrickBidPlayerInput,
+  doublePenalty = false,
+): number {
+  const extra = Math.round(Number(item.extra_penalty) || 0);
+  if (item.saboteur) {
+    // Regla oficial Saboteador: no anuncia apuesta y no recibe Pilis de penalización al final de ronda, salvo por cartas Especiales
+    return Math.max(-20, extra * (doublePenalty && extra > 0 ? 2 : 1));
+  }
+  const bid = Math.max(0, Math.round(Number(item.bid) || 0));
+  const won = Math.max(0, Math.round(Number(item.tricks_won) || 0));
+  const baseDiff = Math.abs(bid - won);
+  const mult = doublePenalty ? 2 : 1;
+  return baseDiff * mult + (extra > 0 ? extra * mult : extra);
+}
+
+export function submitTrickBidRound(
+  match: MatchDoc,
+  payload: TrickBidRoundPayload,
+  editRoundId?: string | null,
+): MatchDoc {
+  if (!editRoundId) assertActive(match);
+  match.starter_decided = true;
+
+  const doubleP = Boolean(payload?.double_penalty);
+  const cardsDealt = payload?.cards_dealt != null ? Math.max(1, Math.round(Number(payload.cards_dealt) || 5)) : null;
+
+  const roundsBefore = editRoundId
+    ? match.rounds.slice(0, Math.max(0, match.rounds.findIndex((r) => r.id === editRoundId)))
+    : match.rounds;
+  const totalsBefore = computeTotals(match, roundsBefore);
+
+  const builtEntries: Entry[] = match.players.map((p) => {
+    const raw = (payload?.entries ?? []).find((x) => x.player_id === p.id) ?? {
+      player_id: p.id,
+      bid: 0,
+      tricks_won: 0,
+      extra_penalty: 0,
+      saboteur: false,
+    };
+    const sab = Boolean(raw.saboteur);
+    const bid = sab ? null : Math.max(0, Math.min(15, Math.round(Number(raw.bid) || 0)));
+    const won = Math.max(0, Math.min(15, Math.round(Number(raw.tricks_won) || 0)));
+    const extra = Math.round(Number(raw.extra_penalty) || 0);
+    const rawDelta = computeTrickBidPenalty({ player_id: p.id, bid, tricks_won: won, extra_penalty: extra, saboteur: sab }, doubleP);
+    // Evitar que los Pilis acumulados bajen de 0 si regaló 1 Pili
+    const prevTotal = totalsBefore[p.id] ?? 0;
+    const clampedValue = prevTotal + rawDelta < 0 ? -prevTotal : rawDelta;
+
+    return {
+      player_id: p.id,
+      value: clampedValue,
+      bid,
+      tricks_won: won,
+      extra_penalty: extra,
+      saboteur: sab,
+    };
+  });
+
+  if (editRoundId) {
+    const idx = match.rounds.findIndex((r) => r.id === editRoundId);
+    if (idx < 0) throw new EngineError('Ronda no encontrada.', 404);
+    match.rounds[idx] = {
+      ...match.rounds[idx],
+      double_penalty: doubleP,
+      cards_dealt: cardsDealt,
+      entries: builtEntries,
+    };
+  } else {
+    const open = openRound(match);
+    if (open) {
+      open.double_penalty = doubleP;
+      open.cards_dealt = cardsDealt;
+      open.entries = builtEntries;
+    } else {
+      match.rounds.push({
+        id: randomUUID(),
+        double_penalty: doubleP,
+        cards_dealt: cardsDealt,
+        entries: builtEntries,
+      });
+    }
+    // Rotar automáticamente el repartidor inicial a la izquierda en la siguiente ronda (regla oficial de Pili Pili)
+    match.turn_offset = (match.turn_offset + 1) % Math.max(1, match.players.length);
+  }
+
+  return settleStatus(match);
+}
+
+export function setMatchTiebreak(
+  match: MatchDoc,
+  notes: Record<string, number | null>,
+): MatchDoc {
+  const next: Record<string, number> = { ...(match.tiebreak_notes ?? {}) };
+  for (const [pid, val] of Object.entries(notes)) {
+    if (!match.players.some((p) => p.id === pid)) continue;
+    if (val === null || val === undefined || !Number.isFinite(Number(val))) {
+      delete next[pid];
+    } else {
+      next[pid] = Math.round(Number(val) * 100) / 100;
+    }
+  }
+  match.tiebreak_notes = next;
   return settleStatus(match);
 }

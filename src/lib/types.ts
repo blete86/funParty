@@ -1,7 +1,14 @@
-import type { RulePdfLink, SpecialCard, SpecialCardMotif } from '../engine/types';
+import type {
+  Entry,
+  MatchOrigin,
+  RulePdfLink,
+  SpecialCard,
+  SpecialCardMotif,
+  SpecialCardShape,
+} from '../engine/types';
 
-export type { RulePdfLink, SpecialCard, SpecialCardMotif };
-export type ScoreMode = 'points' | 'countdown' | 'dice_matrix';
+export type { Entry, MatchOrigin, RulePdfLink, SpecialCard, SpecialCardMotif, SpecialCardShape };
+export type ScoreMode = 'points' | 'countdown' | 'dice_matrix' | 'trick_bid';
 export type WinCondition = 'high' | 'low';
 export type EndType = 'target' | 'rounds' | 'manual' | 'zero';
 export type EntryMode = 'round' | 'free';
@@ -42,6 +49,7 @@ export interface Game {
   duration_text: string;
   similar_games: { name: string; reason: string }[];
   special_cards?: SpecialCard[];
+  special_cards_shape?: SpecialCardShape;
   deleted_card_ids?: string[];
   deleted_images?: string[];
   deleted_pdf_urls?: string[];
@@ -86,11 +94,15 @@ export interface MatchPlayer {
   color: string;
   member_ids: string[];
   member_names: string[];
+  is_cpu?: boolean;
+  cpu_level?: 'normal' | 'expert';
 }
 
 export interface Round {
   id: string;
-  entries: { player_id: string; value: number }[];
+  entries: Entry[];
+  double_penalty?: boolean;
+  cards_dealt?: number | null;
 }
 
 export interface Match {
@@ -99,6 +111,8 @@ export interface Match {
   game_name: string;
   game_emoji: string;
   game_color: string;
+  match_origin?: MatchOrigin;
+  tiebreak_notes?: Record<string, number>;
   settings: MatchSettings;
   players: MatchPlayer[];
   rounds: Round[];
@@ -118,12 +132,39 @@ export interface Match {
   chart: { round: number; totals: Record<string, number> }[];
 }
 
-export interface Stats {
-  reset_at: string | null;
-  can_undo_reset: boolean;
+export interface StatsPlayerRow {
+  player_id: string;
+  name: string;
+  avatar: string;
+  color: string;
+  played: number;
+  wins: number;
+  win_rate: number;
+  current_streak: number;
+  best_streak: number;
+  best_score?: number | null;
+  by_game: { game_id: string; game_name: string; game_emoji: string; played: number; wins: number; best: number | null }[];
+}
+
+export interface StatsRecentRow {
+  id: string;
+  game_name: string;
+  game_emoji: string;
+  game_color: string;
+  match_origin?: MatchOrigin;
+  finished_at: string | null;
+  winner_names: string[];
+  rounds: number;
+  top_score?: number | null;
+  vs_cpu?: boolean;
+}
+
+export interface ArcadeStatsSection {
   total_matches: number;
   finished_matches: number;
-  active_matches: number;
+  vs_cpu_matches: number;
+  record_score: number | null;
+  record_player_name: string | null;
   players: {
     player_id: string;
     name: string;
@@ -132,10 +173,18 @@ export interface Stats {
     played: number;
     wins: number;
     win_rate: number;
-    current_streak: number;
-    best_streak: number;
-    by_game: { game_id: string; game_name: string; game_emoji: string; played: number; wins: number; best: number | null }[];
+    best_score: number | null;
   }[];
+  recent: StatsRecentRow[];
+}
+
+export interface Stats {
+  reset_at: string | null;
+  can_undo_reset: boolean;
+  total_matches: number;
+  finished_matches: number;
+  active_matches: number;
+  players: StatsPlayerRow[];
   games: {
     game_id: string;
     game_name: string;
@@ -149,20 +198,15 @@ export interface Stats {
     win_condition: WinCondition;
     entry_label: string;
   }[];
-  recent: {
-    id: string;
-    game_name: string;
-    game_emoji: string;
-    game_color: string;
-    finished_at: string | null;
-    winner_names: string[];
-    rounds: number;
-  }[];
+  recent: StatsRecentRow[];
+  /** Estadísticas diferenciadas de partidas individuales / Modo Jugar (ej. Dados interactivo con o sin CPU). */
+  arcade: ArcadeStatsSection;
 }
 
 export interface NewMatchInput {
   game_id: string;
-  players: { id: string; color?: string }[];
+  match_origin?: MatchOrigin;
+  players: { id: string; color?: string; name?: string; avatar?: string; is_cpu?: boolean; cpu_level?: 'normal' | 'expert' }[];
   teams?: string[][];
-  settings?: Partial<Pick<MatchSettings, 'win_condition' | 'end_type' | 'target_score' | 'rounds_count' | 'start_score' | 'alert_margin'>>;
+  settings?: Partial<Pick<MatchSettings, 'mode' | 'win_condition' | 'end_type' | 'target_score' | 'rounds_count' | 'start_score' | 'alert_margin'>>;
 }

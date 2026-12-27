@@ -1,8 +1,9 @@
-import type { GameDoc, RulePdfLink, SpecialCard, SpecialCardMotif } from '../engine/types';
+import type { GameDoc, RulePdfLink, SpecialCard, SpecialCardMotif, SpecialCardShape } from '../engine/types';
 import { ensureVibrantGameColor } from '../lib/utils';
 import { int, str, strList } from './validate';
 
-const MODES = ['points', 'countdown', 'dice_matrix'] as const;
+const MODES = ['points', 'countdown', 'dice_matrix', 'trick_bid'] as const;
+const CARD_SHAPES: readonly SpecialCardShape[] = ['rect', 'square'] as const;
 const WINS = ['high', 'low'] as const;
 const ENDS = ['target', 'rounds', 'manual', 'zero'] as const;
 const ENTRIES = ['round', 'free'] as const;
@@ -93,6 +94,7 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   if (has('entry_label')) g.entry_label = str(body.entry_label, 24) || 'puntos';
   for (const k of ['rules', 'setup', 'scoring_notes', 'aliases'] as const) if (has(k)) g[k] = strList(body[k]);
   if (has('mode')) g.mode = pickEnum(body.mode, MODES, g.mode);
+  if (has('special_cards_shape')) g.special_cards_shape = pickEnum(body.special_cards_shape, CARD_SHAPES, g.special_cards_shape ?? 'rect');
   if (has('win_condition')) g.win_condition = pickEnum(body.win_condition, WINS, g.win_condition);
   if (has('end_type')) g.end_type = pickEnum(body.end_type, ENDS, g.end_type);
   if (has('entry_mode')) g.entry_mode = pickEnum(body.entry_mode, ENTRIES, g.entry_mode);
@@ -178,6 +180,12 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
     g.rounds_count = 6;
     g.win_condition = 'high';
     g.default_entry = null;
+  } else if (g.mode === 'trick_bid') {
+    g.entry_mode = 'round';
+    g.win_condition = 'low';
+    g.default_entry = null;
+    if (g.end_type === 'zero') g.end_type = 'target';
+    if (g.end_type === 'target' && (!g.target_score || g.target_score <= 0)) g.target_score = 8;
   } else if (g.end_type === 'zero') g.end_type = 'target';
   return g;
 }
@@ -219,6 +227,7 @@ export function blankGame(id: string, sortOrder: number): GameDoc {
     duration_text: '25 min',
     similar_games: [],
     special_cards: [],
+    special_cards_shape: 'rect',
     deleted_card_ids: [],
     deleted_images: [],
     deleted_pdf_urls: [],

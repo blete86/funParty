@@ -1,4 +1,4 @@
-import { Crown, Flame, Gamepad2, Medal, RotateCcw, Sparkles, Trophy, Undo2 } from 'lucide-react';
+import { Bot, Crown, Flame, Gamepad2, Medal, RotateCcw, Sparkles, Trophy, Undo2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -286,6 +286,71 @@ export default function Dashboard() {
           </ul>
         </>
       )}
+
+      {/* SECCIÓN DIFERENCIADA: MODO JUGAR (Partidas individuales / Dados vs CPU) */}
+      <section className="mt-8 space-y-3 border-t border-line pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="eyebrow text-[10px] text-amber-400">Estadísticas independientes</p>
+            <h2 className="text-xl font-extrabold text-zinc-50">Modo Jugar · Partidas individuales</h2>
+          </div>
+          <Link
+            to="/jugar"
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 text-xs font-extrabold text-amber-200 hover:bg-amber-500/25"
+          >
+            <Gamepad2 className="size-4" /> Ir a Jugar Dados
+          </Link>
+        </div>
+
+        {!stats.arcade || stats.arcade.finished_matches === 0 ? (
+          <div className="rounded-2xl border border-dashed border-line-strong p-5 text-center text-xs text-zinc-400">
+            Aún no hay partidas individuales registradas en el apartado <b>Jugar</b>. Las partidas que juegues allí (solo, con amigos o contra la CPU) se contabilizarán aquí por separado sin mezclarse con el marcador de mesa.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="card p-3">
+                <Gamepad2 className="size-4 text-amber-400" />
+                <p className="mt-1 font-mono text-2xl font-bold">{stats.arcade.finished_matches}</p>
+                <p className="text-[11px] text-zinc-400">Partidas Jugar</p>
+              </div>
+              <div className="card p-3">
+                <Bot className="size-4 text-cyan-400" />
+                <p className="mt-1 font-mono text-2xl font-bold">{stats.arcade.vs_cpu_matches}</p>
+                <p className="text-[11px] text-zinc-400">Contra CPU</p>
+              </div>
+              <div className="card p-3">
+                <Trophy className="size-4 text-emerald-400" />
+                <p className="mt-1 font-mono text-2xl font-bold">{stats.arcade.record_score ?? '—'}</p>
+                <p className="truncate text-[11px] text-zinc-400">
+                  Récord {stats.arcade.record_player_name ? `(${stats.arcade.record_player_name})` : ''}
+                </p>
+              </div>
+            </div>
+
+            {stats.arcade.players.length > 0 && (
+              <div className="card divide-y divide-line overflow-hidden">
+                {stats.arcade.players.map((ap, i) => (
+                  <div key={ap.player_id} className="flex items-center gap-3 px-3.5 py-2.5 text-sm">
+                    <span className="w-5 font-mono text-xs font-bold text-zinc-500">{i + 1}º</span>
+                    <PlayerAvatar avatar={ap.avatar} color={ap.color} size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-bold text-zinc-100">{ap.name}</p>
+                      <p className="text-[11px] text-zinc-400">
+                        {ap.played} jugadas · {ap.win_rate}% victorias
+                        {ap.best_score != null ? ` · Mejor: ${ap.best_score} pts` : ''}
+                      </p>
+                    </div>
+                    <span className="rounded-xl bg-amber-500/15 px-2.5 py-1 font-mono text-xs font-extrabold text-amber-300">
+                      {ap.wins} 🏆
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -167,7 +167,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
   const [micError, setMicError] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const [aiRuleAnswer, setAiRuleAnswer] = useState<{ gameName: string; question: string; answer: string; providerLabel: string; card?: SpecialCard | null } | null>(null);
+  const [aiRuleAnswer, setAiRuleAnswer] = useState<{ gameName: string; question: string; answer: string; providerLabel: string; card?: SpecialCard | null; cardShape?: 'rect' | 'square' } | null>(null);
   const [voiceCfg, setVoiceCfg] = useState<VoiceUserConfig>(DEFAULT_VOICE_CONFIG);
 
   const recRef = useRef<ReturnType<typeof getRecognition>>(null);
@@ -288,6 +288,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
               answer: displayMsg,
               providerLabel: 'Ficha del juego',
               card: matchedCard,
+              cardShape: candidateGame.special_cards_shape ?? 'rect',
             });
             setOpen(true);
             setText('');
@@ -999,7 +1000,7 @@ export function VoiceButton({ sideRailActive = false }: { sideRailActive?: boole
                       </div>
                     </div>
                     <div className="mt-2 flex items-start gap-3">
-                      {aiRuleAnswer.card && <SpecialCardThumbnail card={aiRuleAnswer.card} />}
+                      {aiRuleAnswer.card && <SpecialCardThumbnail card={aiRuleAnswer.card} shape={aiRuleAnswer.cardShape ?? 'rect'} />}
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-bold text-violet-200">{aiRuleAnswer.question}</p>
                         <p className="mt-1.5 max-h-56 overflow-y-auto pr-1 text-sm leading-relaxed whitespace-pre-line text-zinc-100">

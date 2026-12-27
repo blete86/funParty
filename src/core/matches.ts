@@ -1,5 +1,5 @@
 import { ensureDiceRounds } from '../engine/scoring';
-import type { GameDoc, MatchDoc, MatchPlayer, MatchSettings, PlayerDoc } from '../engine/types';
+import type { GameDoc, MatchDoc, MatchOrigin, MatchPlayer, MatchSettings, PlayerDoc } from '../engine/types';
 import { PLAYER_COLORS } from '../lib/constants';
 import { HttpError } from './errors';
 import { uuid } from './uuid';
@@ -42,6 +42,10 @@ export function applyOverrides(s: MatchSettings, o: Record<string, unknown> | un
 export interface SeatInput {
   id: string;
   color?: string;
+  name?: string;
+  avatar?: string;
+  is_cpu?: boolean;
+  cpu_level?: 'normal' | 'expert';
 }
 
 export function buildMatch(
@@ -50,17 +54,27 @@ export function buildMatch(
   seats: SeatInput[],
   teams: string[][] | null,
   overrides?: Record<string, unknown>,
+  matchOrigin: MatchOrigin = 'table',
 ): MatchDoc {
   if (!seats.length) throw new HttpError(400, 'Añade jugadores');
   const byId = new Map(players.map((p) => [p.id, p]));
   const usedColors = new Set<string>();
-  const people: MatchPlayer[] = seats.map((s) => {
+  const people: MatchPlayer[] = seats.map((s, idx) => {
     const p = byId.get(s.id);
-    if (!p) throw new HttpError(400, 'Jugador no encontrado');
-    let color = (s.color || p.color).toUpperCase();
+    if (!p && !s.is_cpu && !s.name) throw new HttpError(400, 'Jugador no encontrado');
+    const rawColor = (s.color || p?.color || PLAYER_COLORS[idx % PLAYER_COLORS.length].hex).toUpperCase();
+    let color = rawColor;
     if (usedColors.has(color)) color = (PLAYER_COLORS.find((c) => !usedColors.has(c.hex)) ?? PLAYER_COLORS[0]).hex;
     usedColors.add(color);
-    return { id: p.id, name: p.name, avatar: p.avatar, color, member_ids: [], member_names: [] };
+    return {
+      id: p?.id || s.id || `cpu-${idx + 1}`,
+      name: p?.name || s.name || `CPU ${idx + 1}`,
+      avatar: p?.avatar || s.avatar || '🤖',
+      color,
+      member_ids: [],
+      member_names: [],
+      ...(s.is_cpu ? { is_cpu: true, cpu_level: s.cpu_level ?? 'normal' } : {}),
+    };
   });
   if (new Set(people.map((p) => p.id)).size !== people.length) throw new HttpError(400, 'Hay jugadores repetidos');
 
@@ -81,7 +95,8 @@ export function buildMatch(
     });
   }
 
-  if (seats.length < game.min_players) throw new HttpError(400, `Mínimo ${game.min_players} jugadores`);
+  const minAllowed = matchOrigin === 'arcade' ? 1 : game.min_players;
+  if (seats.length < minAllowed) throw new HttpError(400, `Mínimo ${minAllowed} jugadores`);
   if (seats.length > game.max_players) throw new HttpError(400, `Máximo ${game.max_players} jugadores`);
 
   const settings = applyOverrides(settingsFor(game, seats.length), overrides);
@@ -92,6 +107,7 @@ export function buildMatch(
     game_name: game.name,
     game_emoji: game.emoji,
     game_color: game.color,
+    match_origin: matchOrigin,
     settings,
     players: matchPlayers,
     rounds: [],

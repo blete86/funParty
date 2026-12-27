@@ -21,6 +21,15 @@ type RuleInput = Pick<MatchSettings, 'mode' | 'win_condition' | 'end_type' | 'ta
 /** Frase que resume cómo termina y quién gana (tal cual la redacta la app original). */
 export function ruleText(s: RuleInput): string {
   if (s.mode === 'dice_matrix') return '6 rondas (1 por símbolo del dado). As = comodín. Gana quien sume MÁS puntos.';
+  if (s.mode === 'trick_bid') {
+    const endTxt =
+      s.end_type === 'rounds'
+        ? `Tras ${s.rounds_count ?? '?'} rondas`
+        : s.end_type === 'manual'
+          ? 'Fin manual'
+          : `Fin cuando alguien llega a ${s.target_score ?? 8} ${s.entry_label}`;
+    return `Apuesta bazas (0–7) vs ganadas (diferencia = +${s.entry_label}). ${endTxt}. Gana quien tenga MENOS ${s.entry_label}.`;
+  }
   const who = `Gana quien tenga ${s.win_condition === 'high' ? 'MÁS' : 'MENOS'}.`;
   if (s.mode === 'countdown' || s.end_type === 'zero')
     return `Cada uno empieza con ${s.start} ${s.entry_label}. Fin cuando alguien llega a 0. ${who}`;

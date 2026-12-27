@@ -2,9 +2,9 @@ import type { Game, SpecialCard } from './types';
 import { APP_VERSION, TEMPLATE_SCHEMA_VERSION } from './version';
 
 const MASTER_TEMPLATE = {
-  "_schema": "fun-party-game-template-v2",
+  "_schema": "fun-party-game-template-v3",
   "_app": "Fun Party",
-  "_app_version": "4.8.0",
+  "_app_version": "5.0.0",
   "_instrucciones_para_la_IA": {
     "rol_y_objetivo": "Actúa como un experto documentalista de juegos de mesa y cartas. Tu tarea es rellenar esta plantilla JSON con los datos oficiales, verificados y en español de España del juego (o juegos) que te pida el usuario, para importarlos directamente en la aplicación Fun Party.",
     "entrega_obligatoria": "DEBES DEVOLVER EL RESULTADO COMO UN ARCHIVO .JSON DESCARGABLE (por ejemplo: nombre-del-juego-funparty.json) codificado en UTF-8, con JSON 100 % válido (sin comentarios // ni comas finales). Conserva la matriz \"games\" con 1 objeto por cada juego solicitado (puedes eliminar este bloque \"_instrucciones_para_la_IA\" o dejarlo, la app acepta ambos).",
@@ -27,7 +27,7 @@ const MASTER_TEMPLATE = {
       "aliases": "Array de 2 a 5 variantes o sinónimos de cómo pronunciaría el usuario el juego por voz en español."
     },
     "configuracion_del_motor_de_puntuacion": {
-      "mode": "Usa \"points\" si se suman/restan puntos o victorias; \"countdown\" si se empieza con un saldo/presupuesto que baja hasta 0; \"dice_matrix\" solo para póker de dados por símbolos.",
+      "mode": "Usa \"points\" si se suman/restan puntos, cacharros o victorias; \"trick_bid\" si cada jugador apuesta cuántas bazas cree que va a ganar (0 a 7+) y recibe puntos de penalización por la diferencia entre su apuesta y las bazas ganadas (como Pili Pili o Pili Pili Extra Spicy); \"countdown\" si se empieza con un saldo/presupuesto que baja hasta 0; \"dice_matrix\" solo para póker de dados por símbolos.",
       "win_condition": "Usa \"high\" si gana quien tenga MÁS puntos/victorias; \"low\" si gana quien tenga MENOS puntos (ej. Skyjo, Chinchón, Cabo).",
       "end_type": "Usa \"target\" si acaba al alcanzar target_score; \"rounds\" si dura un nº fijo de rondas (rounds_count); \"zero\" si acaba al llegar a 0 (modo countdown); \"manual\" si termina cuando decidan los jugadores.",
       "target_score": "Número entero objetivo (ej. 500 en UNO, 100 en Skyjo, 3 si va por victorias de ronda) o null si no aplica.",
@@ -57,7 +57,8 @@ const MASTER_TEMPLATE = {
         "image": "URL directa (https://...) a la imagen recortada de esa carta concreta SOLO si es 100 % real y pública; en caso de duda pon null (la app generará automáticamente una miniatura ilustrada de naipe usando \"motif\" y \"color\", y el usuario podrá arrastrar su propia foto si quiere).",
         "short_effect": "Resumen ultra directo de qué hace la carta en pocas palabras (MÁXIMO 115 caracteres) para verlo de un vistazo durante la partida.",
         "detail_example": "Explicación ampliada de reglas de borde y 1 ejemplo rápido de jugada (MÁXIMO 320 caracteres) que se mostrará al pulsar «Ver más»."
-      }
+      },
+      "special_cards_shape": "Elige \"rect\" si las cartas del juego son rectangulares estándar (proporción fija 4:5, por defecto) o \"square\" si las cartas/losetas son cuadradas (proporción fija 1:1, ej. Friegas Tú)."
     }
   },
   "games": [
@@ -135,7 +136,8 @@ const MASTER_TEMPLATE = {
           "detail_example": "Aclaración de reglas o ejemplo práctico que aparece al pulsar el botón Ver más."
         }
       ],
-      "rules_pdfs": []
+      "rules_pdfs": [],
+      "special_cards_shape": "rect"
     }
   ]
 } as const;
@@ -186,6 +188,7 @@ export function exportGamesToJsonObject(games: Game[]) {
       rules_pdfs: g.rules_pdfs ?? [],
       rules_pdf_text: g.rules_pdf_text ?? '',
       bgg_id: g.bgg_id,
+      special_cards_shape: g.special_cards_shape ?? 'rect',
       special_cards: (g.special_cards ?? []) as SpecialCard[],
     })),
   };

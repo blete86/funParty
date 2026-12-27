@@ -79,6 +79,7 @@ export type AiSheet = Partial<
     | 'duration_text'
     | 'similar_games'
     | 'special_cards'
+    | 'special_cards_shape'
     | 'aliases'
   >
 >;

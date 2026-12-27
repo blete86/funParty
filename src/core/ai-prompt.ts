@@ -16,7 +16,8 @@ Responde SOLO con un objeto JSON válido (sin markdown ni comentarios) respetand
 - scoring_notes (array de 2 a 5 notas concisas de puntuación)
 - special_cards: si el juego tiene cartas especiales, de acción, personajes o fichas con habilidad (ej. UNO, UNO Flip, Exploding, Virus, Skull King, Flip 7, Cabo, Jungo...), incluye un array de 2 a 10 objetos con:
   {"id":"slug-unico","name":"Nombre de carta","badge":"Acción|Ataque|Defensa|Comodín|Habilidad","color":"#RRGGBB","motif":"reverse|skip|draw2|wild|wild4|flip|bomb|defuse|nope|attack|shuffle|peek|steal|shield|pirate|king|mermaid|organ|virus|medicine|swap|bonus|star","image":null,"short_effect":"qué hace en 1 línea (máx 110 car.)","detail_example":"aclaración o ejemplo práctico (máx 280 car.)"}. Si no tiene cartas/piezas especiales, pon [].
-- mode ("points" | "countdown")
+- mode ("points" | "trick_bid" | "countdown", usa "trick_bid" si se apuestan bazas y la diferencia suma penalización tipo Pili Pili)
+- special_cards_shape ("rect" para cartas rectangulares 4:5 o "square" si el juego usa cartas/losetas cuadradas 1:1)
 - win_condition ("high" | "low")
 - end_type ("target" | "rounds" | "zero" | "manual")
 - target_score (número o null), rounds_count (número o null), start_score_default (número, 0 salvo countdown)

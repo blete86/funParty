@@ -29,7 +29,7 @@ export default function Home() {
   }, []);
 
   const isWide = layoutMode !== 'mobile' || winWide;
-  const active = matches.filter((m) => m.status === 'active');
+  const active = matches.filter((m) => m.status === 'active' && (m.match_origin ?? 'table') !== 'arcade');
   const navigate = useNavigate();
 
   // Diseño Prisma · Aurora Studio

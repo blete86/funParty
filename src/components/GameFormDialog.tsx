@@ -7,7 +7,7 @@ import { gameContext, useAiAvailability } from '../hooks/useAi';
 import { AI_PROVIDERS, generateGameSheetSmart } from '../lib/ai';
 import { api } from '../lib/api';
 import { GAME_EMOJIS, PLAYER_COLORS } from '../lib/constants';
-import type { EndType, EntryMode, Game, ScoreMode, WinCondition } from '../lib/types';
+import type { EndType, EntryMode, Game, ScoreMode, SpecialCardShape, WinCondition } from '../lib/types';
 import { cn } from '../lib/utils';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/Confirm';
@@ -20,6 +20,7 @@ interface FormState {
   emoji: string;
   color: string;
   mode: ScoreMode;
+  special_cards_shape: SpecialCardShape;
   win_condition: WinCondition;
   end_type: EndType;
   target_score: string;
@@ -48,6 +49,7 @@ const toForm = (g?: Partial<Game>, name = ''): FormState => ({
   emoji: g?.emoji ?? '🎴',
   color: g?.color ?? '#8B5CF6',
   mode: g?.mode ?? 'points',
+  special_cards_shape: g?.special_cards_shape ?? 'rect',
   win_condition: g?.win_condition ?? 'high',
   end_type: g?.end_type === 'zero' ? 'target' : g?.end_type ?? 'target',
   target_score: g?.target_score != null ? String(g.target_score) : g ? '' : '100',
@@ -80,7 +82,8 @@ function toPayload(f: FormState): Partial<Game> {
     emoji: f.emoji,
     color: f.color,
     mode: f.mode,
-    win_condition: f.win_condition,
+    special_cards_shape: f.special_cards_shape,
+    win_condition: f.mode === 'trick_bid' ? 'low' : f.win_condition,
     end_type: f.mode === 'countdown' ? 'zero' : f.mode === 'dice_matrix' ? 'rounds' : f.end_type,
     target_score: num(f.target_score),
     rounds_count: f.mode === 'dice_matrix' ? 6 : num(f.rounds_count),
@@ -90,7 +93,7 @@ function toPayload(f: FormState): Partial<Game> {
         .map(([k, v]) => [k, Number(v)]),
     ),
     start_score_default: num(f.start_score_default) ?? 0,
-    entry_mode: f.entry_mode,
+    entry_mode: f.mode === 'trick_bid' ? 'round' : f.entry_mode,
     min_players: num(f.min_players) ?? 2,
     max_players: num(f.max_players) ?? 8,
     alert_margin: num(f.alert_margin) ?? 0,
@@ -184,9 +187,9 @@ export function GameFormDialog({
 
   async function save() {
     if (!f.name.trim()) return toast.error('El nombre es obligatorio');
-    if (f.mode === 'points' && f.end_type === 'target' && !(Number(f.target_score) > 0))
+    if ((f.mode === 'points' || f.mode === 'trick_bid') && f.end_type === 'target' && !(Number(f.target_score) > 0))
       return toast.error('Indica la puntuación objetivo');
-    if (f.mode === 'points' && f.end_type === 'rounds' && !(Number(f.rounds_count) > 0))
+    if ((f.mode === 'points' || f.mode === 'trick_bid') && f.end_type === 'rounds' && !(Number(f.rounds_count) > 0))
       return toast.error('Indica el número de rondas');
     setSaving(true);
     try {
@@ -267,11 +270,20 @@ export function GameFormDialog({
           <label className="label">Tipo de marcador</label>
           <Segmented
             value={f.mode}
-            onChange={(v) => set('mode', v)}
+            onChange={(v) => {
+              set('mode', v);
+              if (v === 'trick_bid') {
+                set('win_condition', 'low');
+                set('entry_mode', 'round');
+                if (!f.entry_label || f.entry_label === 'puntos') set('entry_label', 'Pilis');
+                if (!f.target_score || Number(f.target_score) > 25) set('target_score', '8');
+              }
+            }}
             options={[
               { value: 'points', label: 'Puntos' },
+              { value: 'trick_bid', label: 'Apuestas/Pili' },
               { value: 'countdown', label: 'Presupuesto' },
-              { value: 'dice_matrix', label: 'Tabla Dados' },
+              { value: 'dice_matrix', label: 'Dados' },
             ]}
           />
         </div>
@@ -425,6 +437,18 @@ export function GameFormDialog({
             <textarea className="textarea" rows={rows} value={f[k]} onChange={(e) => set(k, e.target.value)} />
           </div>
         ))}
+
+        <div>
+          <label className="label">Formato de cartas especiales</label>
+          <Segmented
+            value={f.special_cards_shape}
+            onChange={(v) => set('special_cards_shape', v)}
+            options={[
+              { value: 'rect', label: 'Rectangulares (4:5)' },
+              { value: 'square', label: 'Cuadradas (1:1)' },
+            ]}
+          />
+        </div>
 
         <div>
           <label className="label">Nombres para la voz (separados por coma)</label>

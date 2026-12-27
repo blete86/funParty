@@ -23,6 +23,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CloudSyncButton, LayoutModeButton, QuickSchemeButton, useIsWideShell } from '../components/AppShell';
 import { DiceMatrixBoard } from '../components/DiceMatrixBoard';
+import { TrickBidBoard } from '../components/TrickBidBoard';
 import { GameIcon } from '../components/GameIcon';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { RoundDialog } from '../components/RoundDialog';
@@ -34,9 +35,10 @@ import { StarterDrawModal } from '../components/StarterDrawModal';
 import { WakeScreenToggle } from '../components/WakeScreenGuard';
 import { WinnerOverlay } from '../components/WinnerOverlay';
 import { useConfirm } from '../components/ui/Confirm';
-import { Sheet } from '../components/ui/Dialog';
+import { Dialog, Sheet } from '../components/ui/Dialog';
 import { Tabs } from '../components/ui/Segmented';
 import { DICE_FACE_BY_KEY, type DiceFaceKey } from '../engine/dice';
+import type { TrickBidRoundPayload } from '../engine/scoring';
 import { keys, useGames, useInvalidate, useMatch, useMatchMutation } from '../hooks/queries';
 import { api } from '../lib/api';
 import { useDisplayPrefs } from '../lib/displayPrefs';
@@ -91,6 +93,8 @@ export default function MatchPage() {
   const [roundEdit, setRoundEdit] = useState<{ round: Round | null; number: number; edit: boolean } | null>(null);
   const [celebrate, setCelebrate] = useState(false);
   const [manualStarterOpen, setManualStarterOpen] = useState(false);
+  const [tiebreakOpen, setTiebreakOpen] = useState(false);
+  const [tiebreakDraft, setTiebreakDraft] = useState<Record<string, string>>({});
   const prevStatus = useRef<string | null>(null);
 
   const after = (m: Match) => {
@@ -128,6 +132,28 @@ export default function MatchPage() {
             });
           }
         }
+        after(m);
+      },
+    },
+  );
+
+  const trickBidMut = useMatchMutation(
+    (v: { payload: TrickBidRoundPayload; editRid?: string | null }) =>
+      api.matches.submitTrickBid(id, v.payload, v.editRid),
+    {
+      onSuccess: (m, v) => {
+        toast.success(v.editRid ? 'Ronda corregida' : `Ronda cerrada · ${m.settings.entry_label} actualizados`);
+        after(m);
+      },
+    },
+  );
+
+  const tiebreakMut = useMatchMutation(
+    (notes: Record<string, number | null>) => api.matches.setTiebreak(id, notes),
+    {
+      onSuccess: (m) => {
+        setTiebreakOpen(false);
+        toast.success('Desempate aplicado a la clasificación');
         after(m);
       },
     },
@@ -187,6 +213,7 @@ export default function MatchPage() {
 
   const m = match;
   const isDice = m.settings.mode === 'dice_matrix';
+  const isTrickBid = m.settings.mode === 'trick_bid';
   const game = games.find((g) => g.id === m.game_id);
   const active = m.status === 'active';
   const turn = m.players.find((p) => p.id === m.current_player_id) ?? m.players[0];
@@ -194,8 +221,8 @@ export default function MatchPage() {
   const hasAnyScores = m.rounds.some((r) => r.entries.length > 0);
   const leaders = new Set(hasAnyScores ? m.ranking.filter((r) => r.position === 1).map((r) => r.player_id) : []);
   const winners = m.players.filter((p) => m.winner_ids.includes(p.id));
-  const busy = score.isPending || skip.isPending || undo.isPending || diceCellMut.isPending;
-  const openRound = !isDice && m.settings.entry_mode === 'round' && !m.round_complete ? m.rounds[m.rounds.length - 1] : null;
+  const busy = score.isPending || skip.isPending || undo.isPending || diceCellMut.isPending || trickBidMut.isPending;
+  const openRound = !isDice && !isTrickBid && m.settings.entry_mode === 'round' && !m.round_complete ? m.rounds[m.rounds.length - 1] : null;
   const scoredInOpenRound = new Set((openRound?.entries ?? []).map((e) => e.player_id));
 
   const showStarterPrompt =
@@ -234,6 +261,20 @@ export default function MatchPage() {
           ? `Empate: ${joinNames(winners.map((w) => w.name))}`
           : `Ganador: ${winners[0]?.name ?? '—'}`}
       </p>
+      {winners.length > 1 && (
+        <button
+          type="button"
+          onClick={() => {
+            const init: Record<string, string> = {};
+            for (const p of m.players) init[p.id] = m.tiebreak_notes?.[p.id] != null ? String(m.tiebreak_notes[p.id]) : '';
+            setTiebreakDraft(init);
+            setTiebreakOpen(true);
+          }}
+          className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+        >
+          ⚖️ Desempatar (ej. suma de cacharros en última pila)
+        </button>
+      )}
       <div className="mt-3 grid grid-cols-2 gap-2">
         <button
           onClick={() => setCelebrate(true)}
@@ -540,6 +581,30 @@ export default function MatchPage() {
                   })}
                 </ol>
               </div>
+            )}
+          </div>
+        ) : isTrickBid ? (
+          <div className="space-y-4">
+            {finishedBanner}
+            <Tabs
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'table', label: `Apuestas y ${m.settings.entry_label}` },
+                { value: 'chart', label: 'Evolución' },
+              ]}
+            />
+            {tab === 'chart' ? (
+              <ScoreChart match={m} />
+            ) : (
+              <TrickBidBoard
+                match={m}
+                busy={busy}
+                isWide={isWide}
+                onSubmitRound={(payload, editRid) => trickBidMut.mutate({ payload, editRid })}
+                onDeleteRound={(rid) => removeRound.mutate(rid)}
+                onUndo={() => undo.mutate(undefined)}
+              />
             )}
           </div>
         ) : isWide ? (
@@ -940,7 +1005,65 @@ export default function MatchPage() {
         </div>
       </Sheet>
 
-      {roundEdit && !isDice && (
+      <Dialog
+        open={tiebreakOpen}
+        onClose={() => setTiebreakOpen(false)}
+        title="Resolver desempate"
+        description={
+          m.settings.win_condition === 'low'
+            ? 'Introduce el valor de desempate (p. ej. suma de los números en la última pila de cacharros en Friegas Tú: gana el menor valor).'
+            : 'Introduce el valor de desempate (gana el mayor valor).'
+        }
+      >
+        <form
+          className="space-y-2.5 pt-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const parsed: Record<string, number | null> = {};
+            for (const p of m.players) {
+              const raw = (tiebreakDraft[p.id] ?? '').trim();
+              parsed[p.id] = raw === '' ? null : Number(raw);
+            }
+            tiebreakMut.mutate(parsed);
+          }}
+        >
+          {m.players.map((p) => (
+            <label key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-2/50 px-3 py-2 text-sm">
+              <div className="flex items-center gap-2">
+                <PlayerAvatar avatar={p.avatar} color={p.color} size="sm" />
+                <span className="font-bold">{p.name}</span>
+                <span className="font-mono text-xs text-zinc-400">({fmt(m.totals[p.id])} {m.settings.entry_label})</span>
+              </div>
+              <input
+                type="number"
+                inputMode="numeric"
+                placeholder="—"
+                value={tiebreakDraft[p.id] ?? ''}
+                onChange={(e) => setTiebreakDraft((d) => ({ ...d, [p.id]: e.target.value }))}
+                className="field h-9 w-24 text-right font-mono text-sm"
+              />
+            </label>
+          ))}
+          <div className="grid grid-cols-2 gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setTiebreakOpen(false)}
+              className="h-10 rounded-xl border border-line text-xs font-bold text-zinc-300 hover:bg-surface-2"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={tiebreakMut.isPending}
+              className="h-10 rounded-xl bg-violet-600 text-xs font-bold text-white hover:bg-violet-500"
+            >
+              Aplicar desempate
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
+      {roundEdit && !isDice && !isTrickBid && (
         <RoundDialog
           open
           onClose={() => setRoundEdit(null)}

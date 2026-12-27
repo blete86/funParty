@@ -1,14 +1,19 @@
 import type { MatchDoc, PlayerDoc, WinCondition } from '../engine/types';
 import { viewMatch } from '../engine/scoring';
+import type { ArcadeStatsSection } from '../lib/types';
 import type { Repo } from './repo';
 
 export function computeStats(store: Repo) {
   const resetAt = store.getSetting('stats_reset_at');
-  const matches = store
+  const allMatches = store
     .all<MatchDoc>('matches')
     .filter((m) => !resetAt || m.created_at >= resetAt);
 
-  const finishedChrono = matches
+  // Separamos partidas de Marcador de Mesa ('table', por defecto) de las partidas individuales del apartado Jugar ('arcade')
+  const tableMatches = allMatches.filter((m) => (m.match_origin ?? 'table') !== 'arcade');
+  const arcadeMatches = allMatches.filter((m) => m.match_origin === 'arcade');
+
+  const finishedChrono = tableMatches
     .filter((m) => m.status === 'finished')
     .sort((a, b) => (a.finished_at ?? a.created_at).localeCompare(b.finished_at ?? b.created_at));
 
@@ -58,6 +63,7 @@ export function computeStats(store: Repo) {
     ga.played += 1;
 
     for (const seat of m.players) {
+      if (seat.is_cpu) continue;
       const ids = seat.member_ids.length ? seat.member_ids : [seat.id];
       const won = m.winner_ids.includes(seat.id);
       const total = view.totals[seat.id];
@@ -141,19 +147,99 @@ export function computeStats(store: Repo) {
       game_name: m.game_name,
       game_emoji: m.game_emoji,
       game_color: m.game_color,
+      match_origin: 'table' as const,
       finished_at: m.finished_at,
       winner_names: m.players.filter((p) => m.winner_ids.includes(p.id)).map((p) => p.name),
       rounds: m.rounds.length,
     }));
 
+  // --- Estadísticas diferenciadas del apartado JUGAR (Partidas individuales / vs CPU) ---
+  const arcadeFinished = arcadeMatches
+    .filter((m) => m.status === 'finished')
+    .sort((a, b) => (a.finished_at ?? a.created_at).localeCompare(b.finished_at ?? b.created_at));
+
+  const arcadePerPlayer = new Map<
+    string,
+    { player_id: string; name: string; avatar: string; color: string; played: number; wins: number; best_score: number | null }
+  >();
+  let arcadeRecordScore: number | null = null;
+  let arcadeRecordName: string | null = null;
+  let vsCpuCount = 0;
+
+  for (const m of arcadeFinished) {
+    const view = viewMatch(m);
+    if (m.players.some((p) => p.is_cpu)) vsCpuCount += 1;
+
+    for (const seat of m.players) {
+      if (seat.is_cpu) continue; // Solo rankeamos jugadores humanos en la tabla individual
+      const known = players.find((p) => p.id === seat.id);
+      const key = known?.id ?? `guest:${seat.name.toLowerCase()}`;
+      const row = arcadePerPlayer.get(key) ?? {
+        player_id: key,
+        name: known?.name ?? seat.name,
+        avatar: known?.avatar ?? seat.avatar,
+        color: known?.color ?? seat.color,
+        played: 0,
+        wins: 0,
+        best_score: null,
+      };
+      row.played += 1;
+      const won = m.winner_ids.includes(seat.id);
+      if (won) row.wins += 1;
+      const tot = view.totals[seat.id];
+      if (Number.isFinite(tot)) {
+        row.best_score = row.best_score === null ? tot : Math.max(row.best_score, tot);
+        if (arcadeRecordScore === null || tot > arcadeRecordScore) {
+          arcadeRecordScore = tot;
+          arcadeRecordName = row.name;
+        }
+      }
+      arcadePerPlayer.set(key, row);
+    }
+  }
+
+  const arcade: ArcadeStatsSection = {
+    total_matches: arcadeMatches.length,
+    finished_matches: arcadeFinished.length,
+    vs_cpu_matches: vsCpuCount,
+    record_score: arcadeRecordScore,
+    record_player_name: arcadeRecordName,
+    players: [...arcadePerPlayer.values()]
+      .map((r) => ({
+        ...r,
+        win_rate: r.played ? Math.round((r.wins / r.played) * 100) : 0,
+      }))
+      .sort((a, b) => b.wins - a.wins || (b.best_score ?? 0) - (a.best_score ?? 0)),
+    recent: [...arcadeFinished]
+      .sort((a, b) => (b.finished_at ?? '').localeCompare(a.finished_at ?? ''))
+      .slice(0, 8)
+      .map((m) => {
+        const vw = viewMatch(m);
+        const topScore = Math.max(0, ...Object.values(vw.totals));
+        return {
+          id: m.id,
+          game_name: m.game_name,
+          game_emoji: m.game_emoji,
+          game_color: m.game_color,
+          match_origin: 'arcade' as const,
+          finished_at: m.finished_at,
+          winner_names: m.players.filter((p) => m.winner_ids.includes(p.id)).map((p) => p.name),
+          rounds: m.rounds.length,
+          top_score: topScore,
+          vs_cpu: m.players.some((p) => p.is_cpu),
+        };
+      }),
+  };
+
   return {
     reset_at: resetAt,
     can_undo_reset: store.getSetting('stats_prev_reset_at') !== null,
-    total_matches: matches.length,
+    total_matches: tableMatches.length,
     finished_matches: finishedChrono.length,
-    active_matches: matches.filter((m) => m.status === 'active').length,
+    active_matches: tableMatches.filter((m) => m.status === 'active').length,
     players: playerStats,
     games,
     recent,
+    arcade,
   };
 }

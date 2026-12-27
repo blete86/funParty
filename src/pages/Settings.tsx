@@ -241,7 +241,14 @@ function MatchesTab() {
               <Link to={`/partida/${m.id}`} className="flex min-w-0 flex-1 items-center gap-3">
                 <span className="text-2xl">{m.game_emoji}</span>
                 <div className="min-w-0">
-                  <p className="truncate font-semibold">{m.game_name}</p>
+                  <p className="truncate font-semibold">
+                    {m.game_name}
+                    {m.match_origin === 'arcade' && (
+                      <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                        Modo Jugar
+                      </span>
+                    )}
+                  </p>
                   <p className="truncate text-xs text-zinc-500">
                     {shortDate(m.created_at)} · {m.status === 'finished' ? `🏆 ${joinNames(winners)}` : 'En curso'}
                   </p>

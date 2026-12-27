@@ -1,7 +1,9 @@
-export type ScoreMode = 'points' | 'countdown' | 'dice_matrix';
+export type ScoreMode = 'points' | 'countdown' | 'dice_matrix' | 'trick_bid';
 export type WinCondition = 'high' | 'low';
 export type EndType = 'target' | 'rounds' | 'manual' | 'zero';
 export type EntryMode = 'round' | 'free';
+export type SpecialCardShape = 'rect' | 'square';
+export type MatchOrigin = 'table' | 'arcade';
 
 export type SpecialCardMotif =
   | 'reverse'
@@ -65,16 +67,26 @@ export interface MatchPlayer {
   color: string;
   member_ids: string[];
   member_names: string[];
+  is_cpu?: boolean;
+  cpu_level?: 'normal' | 'expert';
 }
 
 export interface Entry {
   player_id: string;
   value: number;
+  /** Datos opcionales de ronda en modo `trick_bid` (Pili Pili / Apuestas de bazas). */
+  bid?: number | null;
+  tricks_won?: number | null;
+  extra_penalty?: number;
+  saboteur?: boolean;
 }
 
 export interface Round {
   id: string;
   entries: Entry[];
+  /** Multiplicador ×2 de penalización en modo `trick_bid` (Misión Ronda Doble). */
+  double_penalty?: boolean;
+  cards_dealt?: number | null;
 }
 
 export type MatchStatus = 'active' | 'finished';
@@ -85,6 +97,10 @@ export interface MatchDoc {
   game_name: string;
   game_emoji: string;
   game_color: string;
+  /** 'table' = marcador clásico de mesa (por defecto); 'arcade' = partida jugada dentro del apartado Jugar (ej. Dados vs CPU/humanos). */
+  match_origin?: MatchOrigin;
+  /** Desempate manual opcional (p. ej. menor suma de cacharros en última pila en Friegas Tú). */
+  tiebreak_notes?: Record<string, number>;
   settings: MatchSettings;
   players: MatchPlayer[];
   rounds: Round[];
@@ -149,20 +165,17 @@ export interface GameDoc {
   scoring_notes: string[];
   rules_url: string;
   rules_pdf_url?: string;
-  /** Lista de enlaces PDF asociados (reglamento base, expansiones, FAQ, resumen...). */
   rules_pdfs?: RulePdfLink[];
   rules_pdf_text?: string;
   local_pdf_name?: string | null;
-  /** Nombres de los archivos PDF subidos localmente a este juego en IndexedDB (`fun-party-pdfs`). */
   local_pdf_names?: string[];
   duration_text: string;
   similar_games: { name: string; reason: string }[];
   special_cards?: SpecialCard[];
-  /** IDs de cartas especiales eliminadas explícitamente por el usuario para que jamás resuciten al sincronizar. */
+  /** Formato fijo de las miniaturas de cartas especiales: 'rect' (4:5 por defecto) o 'square' (1:1 cuadrada). */
+  special_cards_shape?: SpecialCardShape;
   deleted_card_ids?: string[];
-  /** URLs o huellas de imágenes eliminadas explícitamente por el usuario para que no vuelvan al sincronizar. */
   deleted_images?: string[];
-  /** URLs de reglamentos PDF eliminados explícitamente por el usuario. */
   deleted_pdf_urls?: string[];
   image_url: string | null;
   images: string[];

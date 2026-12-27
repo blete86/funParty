@@ -7,8 +7,10 @@ import {
   Layers,
   Pencil,
   Plus,
+  RectangleVertical,
   Search,
   Sparkles,
+  Square,
   Trash2,
   X,
 } from 'lucide-react';
@@ -16,7 +18,7 @@ import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { keys, useInvalidate } from '../hooks/queries';
 import { api } from '../lib/api';
-import type { Game, SpecialCard, SpecialCardMotif } from '../lib/types';
+import type { Game, SpecialCard, SpecialCardMotif, SpecialCardShape } from '../lib/types';
 import { alpha, cn, norm } from '../lib/utils';
 import { ResilientGameImg } from './ResilientGameImg';
 import { Button } from './ui/Button';
@@ -24,28 +26,28 @@ import { Dialog } from './ui/Dialog';
 
 const MOTIF_OPTIONS: { value: SpecialCardMotif; label: string }[] = [
   { value: 'skip', label: '🚫 Bloqueo / Salta' },
-  { value: 'reverse', label: '🔄 Cambio sentido' },
+  { value: 'reverse', label: '🔄 Cambio sentido / Inversión' },
   { value: 'draw2', label: '➕ Robar (+2 / +3)' },
-  { value: 'wild', label: '🌈 Comodín color' },
+  { value: 'wild', label: '🌈 Comodín / Carta doble' },
   { value: 'wild4', label: '🃏 Comodín +4' },
   { value: 'flip', label: '🔃 Flip / Girar mazo' },
-  { value: 'bomb', label: '💣 Bomba / Explosión' },
+  { value: 'bomb', label: '💣 Bomba / Peligro' },
   { value: 'defuse', label: '🛡️ Desactivación' },
-  { value: 'nope', label: '✋ Nope / Cancelar' },
-  { value: 'attack', label: '⚡ Ataque / Turnos' },
-  { value: 'peek', label: '👁️ Espiar / Futuro' },
-  { value: 'swap', label: '🔀 Intercambio / Clon' },
-  { value: 'steal', label: '🕵️ Robar rival' },
-  { value: 'shield', label: '🔰 Escudo / Escape' },
+  { value: 'nope', label: '✋ Nope / Paso de fregar' },
+  { value: 'attack', label: '⚡ Ataque / Penalización' },
+  { value: 'peek', label: '👁️ Espiar / Revelar mano' },
+  { value: 'swap', label: '🔀 Intercambio' },
+  { value: 'steal', label: '🕵️ Robar rival / Saboteador' },
+  { value: 'shield', label: '🔰 Escudo / Guardián' },
   { value: 'organ', label: '❤️ Órgano / Cuerpo' },
   { value: 'virus', label: '🦠 Virus / Peligro' },
   { value: 'medicine', label: '💊 Medicina / Cura' },
-  { value: 'king', label: '👑 Rey / Skull King' },
+  { value: 'king', label: '👑 Rey / Jefe' },
   { value: 'pirate', label: '🏴‍☠️ Pirata' },
   { value: 'mermaid', label: '🧜‍♀️ Sirena' },
-  { value: 'bonus', label: '✨ Multiplicador / Bono' },
+  { value: 'bonus', label: '✨ Multiplicador ×2 / Bono' },
   { value: 'shuffle', label: '🎲 Barajar / Azar' },
-  { value: 'star', label: '⭐ Especial' },
+  { value: 'star', label: '⭐ Especial / Misión' },
 ];
 
 const CARD_COLORS = [
@@ -62,18 +64,24 @@ const CARD_COLORS = [
 ];
 
 /**
- * Procesa la imagen subida de una carta recortando únicamente posibles márgenes transparentes sobrantes
- * y manteniendo al 100 % su proporción real para que el recuadro se ajuste a la imagen sin recortes ni huecos vacíos.
+ * Redimensiona la imagen completa al formato exacto elegido del juego:
+ * - 'rect' (4:5) -> 320 x 400 px
+ * - 'square' (1:1) -> 360 x 360 px
+ * Recorta únicamente márgenes transparentes vacíos exteriores si es un PNG sin fondo,
+ * y adapta el 100 % de la imagen al recuadro exacto sin perder ni recortar ningún borde ni dejar huecos vacíos.
  */
-function processCardImageExactFit(file: File, maxDim = 460): Promise<string> {
+export function fitCardImageToShape(file: File, shape: SpecialCardShape = 'rect'): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
-      const w = Math.max(1, Math.round(img.width * scale));
-      const h = Math.max(1, Math.round(img.height * scale));
+      const srcW = Math.max(1, img.width);
+      const srcH = Math.max(1, img.height);
+
+      const scalePre = Math.min(1, 900 / Math.max(srcW, srcH));
+      const w = Math.max(1, Math.round(srcW * scalePre));
+      const h = Math.max(1, Math.round(srcH * scalePre));
 
       const tmp = document.createElement('canvas');
       tmp.width = w;
@@ -81,7 +89,6 @@ function processCardImageExactFit(file: File, maxDim = 460): Promise<string> {
       const tctx = tmp.getContext('2d')!;
       tctx.drawImage(img, 0, 0, w, h);
 
-      // Detectar caja contenedora si es un PNG con bordes transparentes vacíos alrededor de la carta
       let x0 = 0;
       let y0 = 0;
       let x1 = w - 1;
@@ -91,8 +98,7 @@ function processCardImageExactFit(file: File, maxDim = 460): Promise<string> {
         let minX = w, minY = h, maxX = -1, maxY = -1;
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
-            const a = data[(y * w + x) * 4 + 3];
-            if (a > 16) {
+            if (data[(y * w + x) * 4 + 3] > 16) {
               if (x < minX) minX = x;
               if (x > maxX) maxX = x;
               if (y < minY) minY = y;
@@ -112,15 +118,19 @@ function processCardImageExactFit(file: File, maxDim = 460): Promise<string> {
 
       const cw = x1 - x0 + 1;
       const ch = y1 - y0 + 1;
-      const out = document.createElement('canvas');
-      out.width = cw;
-      out.height = ch;
-      const octx = out.getContext('2d')!;
-      octx.drawImage(tmp, x0, y0, cw, ch, 0, 0, cw, ch);
+      const targetW = shape === 'square' ? 360 : 320;
+      const targetH = shape === 'square' ? 360 : 400;
 
-      // Usar WebP (o PNG) para conservar esquinas o JPEG ligero si es opaca
-      const outUrl = out.toDataURL('image/webp', 0.88);
-      resolve(outUrl.startsWith('data:image/webp') ? outUrl : out.toDataURL('image/png'));
+      const out = document.createElement('canvas');
+      out.width = targetW;
+      out.height = targetH;
+      const octx = out.getContext('2d')!;
+      octx.clearRect(0, 0, targetW, targetH);
+      // Ajusta el 100% del área útil de la imagen exactamente a targetW x targetH (4:5 o 1:1) sin recortar nada ni dejar bandas vacías
+      octx.drawImage(tmp, x0, y0, cw, ch, 0, 0, targetW, targetH);
+
+      const webp = out.toDataURL('image/webp', 0.88);
+      resolve(webp.startsWith('data:image/webp') ? webp : out.toDataURL('image/jpeg', 0.88));
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
@@ -182,17 +192,18 @@ function glyphForMotif(motif?: SpecialCardMotif): { symbol: string; corner: stri
 }
 
 /**
- * Miniatura de carta especial:
- * - Si tiene imagen subida o URL (`card.image`), el recuadro envuelve EXACTAMENTE la imagen completa
- *   con su proporción real (`w-auto h-auto` dentro de límites equilibrados), SIN recortar bordes (`object-cover` eliminado)
- *   y SIN dejar espacios vacíos dentro del marco!
- * - Si no tiene foto, muestra el naipe ilustrado vectorial.
+ * Miniatura de carta especial con tamaño 100 % uniforme para todas las cartas del juego:
+ * - 'rect' (4:5): 72×90 px en lista (`md`) · 104×130 px en editor (`lg`)
+ * - 'square' (1:1): 80×80 px en lista (`md`) · 116×116 px en editor (`lg`)
+ * La imagen ocupa exactamente el 100 % del recuadro (`h-full w-full object-fill`) sin recortar bordes ni dejar espacios vacíos.
  */
 export function SpecialCardThumbnail({
   card,
+  shape = 'rect',
   size = 'md',
 }: {
   card: Pick<SpecialCard, 'name' | 'color' | 'motif' | 'image'>;
+  shape?: SpecialCardShape;
   size?: 'md' | 'lg';
 }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -200,26 +211,31 @@ export function SpecialCardThumbnail({
   const isWild = card.motif === 'wild' || card.motif === 'wild4';
   const { symbol, corner } = glyphForMotif(card.motif);
 
+  const dim =
+    shape === 'square'
+      ? size === 'lg'
+        ? 'h-[116px] w-[116px] rounded-2xl'
+        : 'h-[80px] w-[80px] rounded-xl'
+      : size === 'lg'
+        ? 'h-[130px] w-[104px] rounded-2xl'
+        : 'h-[90px] w-[72px] rounded-xl';
+
   if (card.image && !imgFailed) {
     return (
-      <div className="inline-flex shrink-0 items-center justify-center select-none">
+      <div
+        className={cn('relative shrink-0 overflow-hidden border-2 bg-surface-2 shadow-md select-none', dim)}
+        style={{ borderColor: alpha(c, 0.72) }}
+      >
         <ResilientGameImg
           src={card.image}
           alt={card.name}
           onAllFailed={() => setImgFailed(true)}
-          style={{ borderColor: alpha(c, 0.72) }}
-          className={cn(
-            'block border-2 shadow-md',
-            size === 'lg'
-              ? 'max-h-34 w-auto max-w-[125px] rounded-2xl'
-              : 'max-h-[88px] w-auto max-w-[92px] rounded-xl',
-          )}
+          className="block h-full w-full object-fill"
         />
       </div>
     );
   }
 
-  const dim = size === 'lg' ? 'h-32 w-24 rounded-2xl' : 'h-[86px] w-[62px] rounded-xl';
   return (
     <div
       className={cn(
@@ -261,6 +277,7 @@ export function SpecialCardsSection({
   compactInMatch?: boolean;
 }) {
   const cards = game.special_cards ?? [];
+  const shape: SpecialCardShape = game.special_cards_shape === 'square' ? 'square' : 'rect';
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [editingCard, setEditingCard] = useState<SpecialCard | null>(null);
@@ -289,6 +306,15 @@ export function SpecialCardsSection({
     await invalidate(keys.games, keys.game(game.id));
   }
 
+  async function toggleCardShape(nextShape: SpecialCardShape) {
+    if (nextShape === shape) return;
+    await api.games.update(game.id, { special_cards_shape: nextShape });
+    await invalidate(keys.games, keys.game(game.id));
+    toast.success(
+      nextShape === 'square' ? 'Formato de cartas cambiado a Cuadradas (1:1)' : 'Formato de cartas cambiado a Rectangulares (4:5)',
+    );
+  }
+
   async function handleMove(idx: number, dir: -1 | 1) {
     const target = idx + dir;
     if (target < 0 || target >= cards.length) return;
@@ -314,16 +340,44 @@ export function SpecialCardsSection({
             </h3>
           </div>
           {editable && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditingCard(null);
-                setIsCreating(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 py-1.5 text-xs font-bold text-zinc-200 hover:bg-surface-2"
-            >
-              <Plus className="size-3.5 text-violet-400" /> Añadir carta
-            </button>
+            <div className="flex items-center gap-1.5">
+              <div
+                className="inline-flex rounded-xl border border-line bg-surface p-0.5 text-[11px]"
+                title="Elegir proporción fija de las cartas especiales (también editable en Ajustes del juego)"
+              >
+                <button
+                  type="button"
+                  onClick={() => void toggleCardShape('rect')}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition-colors',
+                    shape === 'rect' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-zinc-200',
+                  )}
+                >
+                  <RectangleVertical className="size-3" /> 4:5
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleCardShape('square')}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold transition-colors',
+                    shape === 'square' ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-zinc-200',
+                  )}
+                >
+                  <Square className="size-3" /> 1:1
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingCard(null);
+                  setIsCreating(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 py-1.5 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+              >
+                <Plus className="size-3.5 text-violet-400" /> Añadir carta
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -333,7 +387,7 @@ export function SpecialCardsSection({
           <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-zinc-500" />
           <input
             className="field h-9 pl-9 text-xs"
-            placeholder="Filtrar carta especial por nombre o efecto..."
+            placeholder="Filtrar carta o misión por nombre o efecto..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -354,7 +408,6 @@ export function SpecialCardsSection({
       ) : filtered.length === 0 ? (
         <p className="py-4 text-center text-xs text-zinc-500">Ninguna carta coincide con «{search}».</p>
       ) : (
-        /* Rejilla en 2 columnas para aprovechar el espacio y consultar de un vistazo */
         <div className="grid grid-cols-1 gap-2.5 min-[500px]:grid-cols-2">
           {filtered.map((card) => {
             const realIdx = cards.findIndex((x) => x.id === card.id);
@@ -372,7 +425,7 @@ export function SpecialCardsSection({
                     title={editable ? 'Toca para cambiar la miniatura o editar esta carta' : card.name}
                     className="group relative shrink-0"
                   >
-                    <SpecialCardThumbnail card={card} />
+                    <SpecialCardThumbnail card={card} shape={shape} />
                     {editable && (
                       <span className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-xl bg-black/70 py-0.5 text-center text-[9px] font-bold text-white opacity-0 transition-opacity group-hover:opacity-100">
                         Editar
@@ -483,6 +536,7 @@ export function SpecialCardsSection({
         <SpecialCardEditorDialog
           open
           initial={editingCard}
+          shape={shape}
           defaultColor={game.color}
           onClose={() => {
             setIsCreating(false);
@@ -505,12 +559,14 @@ export function SpecialCardsSection({
 function SpecialCardEditorDialog({
   open,
   initial,
+  shape,
   defaultColor,
   onClose,
   onSave,
 }: {
   open: boolean;
   initial: SpecialCard | null;
+  shape: SpecialCardShape;
   defaultColor: string;
   onClose: () => void;
   onSave: (card: SpecialCard) => Promise<void>;
@@ -531,9 +587,13 @@ function SpecialCardEditorDialog({
     if (!file.type.startsWith('image/')) return toast.error('Arrastra o sube un archivo de imagen (.jpg, .png, .webp)');
     setBusy(true);
     try {
-      const dataUrl = await processCardImageExactFit(file, 460);
+      const dataUrl = await fitCardImageToShape(file, shape);
       setImage(dataUrl);
-      toast.success('Imagen de carta ajustada sin recortes ni márgenes vacíos');
+      toast.success(
+        shape === 'square'
+          ? 'Imagen ajustada exactamente al recuadro cuadrado (1:1) sin recortes'
+          : 'Imagen ajustada exactamente al recuadro rectangular (4:5) sin recortes',
+      );
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -566,7 +626,7 @@ function SpecialCardEditorDialog({
       open={open}
       onClose={onClose}
       title={initial ? `Editar «${initial.name}»` : 'Nueva carta o pieza especial'}
-      description="Arrastra una imagen sobre la carta, súbela desde tu galería, pega una URL o usa el diseño ilustrado."
+      description={`Formato fijo actual del juego: ${shape === 'square' ? 'Cuadrada (1:1)' : 'Rectangular (4:5)'}. La imagen que subas se adaptará entera al recuadro sin recortar bordes.`}
       className="max-w-md"
     >
       <form onSubmit={handleSubmit} className="space-y-3 pt-2">
@@ -586,12 +646,18 @@ function SpecialCardEditorDialog({
             dragging ? 'border-violet-400 bg-violet-500/15' : 'border-line bg-surface-2/40',
           )}
         >
-          <SpecialCardThumbnail card={{ name: name || 'Carta', color, motif, image: image.trim() || null }} size="lg" />
+          <SpecialCardThumbnail
+            card={{ name: name || 'Carta', color, motif, image: image.trim() || null }}
+            shape={shape}
+            size="lg"
+          />
           <div className="min-w-0 flex-1 space-y-2">
-            <p className="text-xs font-bold text-zinc-200">Miniatura de la carta</p>
+            <p className="text-xs font-bold text-zinc-200">
+              Miniatura {shape === 'square' ? 'Cuadrada (1:1)' : 'Rectangular (4:5)'}
+            </p>
             <p className="text-[11px] leading-snug text-zinc-400">
-              Pincha y arrastra tu imagen aquí o súbela: el recuadro se ajustará exactamente a tu foto sin recortarla ni
-              dejar huecos.
+              Arrastra tu imagen aquí o súbela: se redimensionará completa a {shape === 'square' ? '1:1' : '4:5'} sin
+              perder ni recortar parte de la imagen.
             </p>
             <div className="flex flex-wrap gap-1.5">
               <Button type="button" size="sm" variant="secondary" onClick={() => fileRef.current?.click()} disabled={busy}>
@@ -625,7 +691,7 @@ function SpecialCardEditorDialog({
             <label className="label text-xs">Nombre de la carta</label>
             <input
               className="field h-10 text-sm"
-              placeholder="Ej. Cambio de sentido, Bomba…"
+              placeholder="Ej. ¡Paso de fregar!, Inversión…"
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
@@ -635,7 +701,7 @@ function SpecialCardEditorDialog({
             <label className="label text-xs">Etiqueta</label>
             <input
               className="field h-10 text-sm"
-              placeholder="Acción"
+              placeholder="Especial"
               value={badge}
               onChange={(e) => setBadge(e.target.value)}
             />
@@ -687,7 +753,7 @@ function SpecialCardEditorDialog({
           <input
             className="field h-10 text-sm"
             maxLength={180}
-            placeholder="Ej. Invierte el orden de turnos en la mesa."
+            placeholder="Ej. Invierte el orden de valores en esta baza."
             value={shortEffect}
             onChange={(e) => setShortEffect(e.target.value)}
             required
@@ -700,7 +766,7 @@ function SpecialCardEditorDialog({
             rows={3}
             className="textarea text-xs"
             maxLength={800}
-            placeholder="Ej. A 2 jugadores equivale a un Bloqueo: vuelve a ser tu turno. Suma 20 puntos al final..."
+            placeholder="Ej. Si se juegan dos cartas de Inversión en la misma baza, sus efectos se anulan."
             value={detailExample}
             onChange={(e) => setDetailExample(e.target.value)}
           />

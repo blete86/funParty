@@ -8,8 +8,11 @@ import {
   finishNow,
   reopen,
   setDiceCell,
+  setMatchTiebreak,
   setStarterPlayer,
   settleStatus,
+  submitTrickBidRound,
+  type TrickBidRoundPayload,
   skipTurn,
   undoLast,
   viewMatch,
@@ -107,6 +110,18 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
           }
         });
         repo.setSetting('__migrated_special_cards_v1', '1', { silent: true });
+      }
+      const migV50 = repo.getSetting('__migrated_trick_bid_v50');
+      if (!migV50) {
+        const curPili = repo.get<GameDoc>('games', 'pili-pili');
+        if (curPili && curPili.mode !== 'trick_bid') {
+          repo.put(
+            'games',
+            { ...curPili, mode: 'trick_bid', win_condition: 'low', entry_mode: 'round', updated_at: curPili.updated_at ?? epochIso },
+            { preserveTimestamp: true },
+          );
+        }
+        repo.setSetting('__migrated_trick_bid_v50', '1', { silent: true });
       }
       // Insertar juegos nuevos del catálogo oficial (ej. Jungo) si aún no existían en la base local, sin tocar los existentes
       const currentByNorm = new Set(repo.all<GameDoc>('games').map((x) => norm(x.name)));
@@ -268,19 +283,30 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
       create(body: Body) {
         const game = mustGame(String(body?.game_id ?? ''));
         const seats: SeatInput[] = Array.isArray(body?.players)
-          ? (body.players as Array<{ id?: unknown; color?: unknown } | string>).map((p) =>
-              typeof p === 'string' ? { id: p } : { id: String(p.id ?? ''), color: p.color ? String(p.color) : undefined },
+          ? (body.players as Array<Record<string, unknown> | string>).map((p) =>
+              typeof p === 'string'
+                ? { id: p }
+                : {
+                    id: String(p.id ?? ''),
+                    color: p.color ? String(p.color) : undefined,
+                    name: p.name ? String(p.name) : undefined,
+                    avatar: p.avatar ? String(p.avatar) : undefined,
+                    is_cpu: Boolean(p.is_cpu),
+                    cpu_level: p.cpu_level === 'expert' ? 'expert' : p.cpu_level === 'normal' ? 'normal' : undefined,
+                  },
             )
           : [];
         const teams: string[][] | null = Array.isArray(body?.teams)
           ? (body.teams as unknown[]).map((t) => (Array.isArray(t) ? t.map(String) : []))
           : null;
+        const origin = body?.match_origin === 'arcade' ? 'arcade' : 'table';
         const match = buildMatch(
           game,
           repo.all<PlayerDoc>('players'),
           seats,
           teams,
           body?.settings as Record<string, unknown> | undefined,
+          origin,
         );
         repo.put('matches', match);
         return viewMatch(match);
@@ -293,6 +319,10 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
         mutate(id, (m) => addScore(m, String(playerId ?? ''), value)),
       setDiceCell: (id: string, playerId: string, face: DiceFaceKey, count: number | null) =>
         mutate(id, (m) => setDiceCell(m, playerId, face, count)),
+      submitTrickBid: (id: string, payload: TrickBidRoundPayload, editRoundId?: string | null) =>
+        mutate(id, (m) => submitTrickBidRound(m, payload, editRoundId)),
+      setTiebreak: (id: string, notes: Record<string, number | null>) =>
+        mutate(id, (m) => setMatchTiebreak(m, notes)),
       setStarter: (id: string, starterPlayerId: string | null) =>
         mutate(id, (m) => setStarterPlayer(m, starterPlayerId)),
       skip: (id: string, targetPlayerId?: string) =>
