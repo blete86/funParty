@@ -292,19 +292,19 @@ export default function Dashboard() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="eyebrow text-[10px] text-amber-400">Estadísticas independientes</p>
-            <h2 className="text-xl font-extrabold text-zinc-50">Modo Jugar · Partidas individuales</h2>
+            <h2 className="text-xl font-extrabold text-zinc-50">Salón · Partidas individuales</h2>
           </div>
           <Link
             to="/jugar"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 text-xs font-extrabold text-amber-200 hover:bg-amber-500/25"
           >
-            <Gamepad2 className="size-4" /> Ir al Salón Jugar
+            <Gamepad2 className="size-4" /> Ir al Salón
           </Link>
         </div>
 
         {!stats.arcade || stats.arcade.finished_matches === 0 ? (
           <div className="rounded-2xl border border-dashed border-line-strong p-5 text-center text-xs text-zinc-400">
-            Aún no hay partidas individuales registradas en el apartado <b>Jugar</b>. Las partidas que juegues allí (solo, con amigos o contra la CPU) se contabilizarán aquí por separado sin mezclarse con el marcador de mesa.
+            Aún no hay partidas individuales registradas en el apartado <b>Salón</b>. Las partidas que juegues allí (solo, con amigos o contra la CPU) se contabilizarán aquí por separado sin mezclarse con el marcador de mesa.
           </div>
         ) : (
           <div className="space-y-3">
@@ -312,7 +312,7 @@ export default function Dashboard() {
               <div className="card p-3">
                 <Gamepad2 className="size-4 text-amber-400" />
                 <p className="mt-1 font-mono text-2xl font-bold">{stats.arcade.finished_matches}</p>
-                <p className="text-[11px] text-zinc-400">Partidas Jugar</p>
+                <p className="text-[11px] text-zinc-400">Partidas Salón</p>
               </div>
               <div className="card p-3">
                 <Bot className="size-4 text-cyan-400" />

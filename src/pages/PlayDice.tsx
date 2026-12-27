@@ -1,10 +1,11 @@
-import { Gamepad2, Pencil, Play, Sparkles, Trash2 } from 'lucide-react';
+import { BookOpen, Gamepad2, Pencil, Play, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageHeader } from '../components/AppShell';
 import { ArcadeCoverEditorModal, ArcadeGameHeroArt } from '../components/ArcadeVisuals3D';
 import { Flip7ArcadeGame, SieteMediaArcadeGame, SkyjoArcadeGame } from '../components/arcade/ArcadeCardGames';
+import { ArcadeGameSettingsDialog, ArcadeRulesSheet } from '../components/arcade/ArcadeRulesAndSettingsModal';
 import { FarkleGame, MartinettiGame, YahtzeeGame } from '../components/arcade/ClassicDiceGames';
 import { PokerDiceGame } from '../components/arcade/PokerDiceGame';
 import {
@@ -17,7 +18,7 @@ import {
   type ArcadeGameId,
   type SavedArcadeSessionSummary,
 } from '../lib/arcadeStore';
-import { alpha, cn } from '../lib/utils';
+import { alpha } from '../lib/utils';
 
 export default function PlayDicePage() {
   const [params, setParams] = useSearchParams();
@@ -32,6 +33,8 @@ export default function PlayDicePage() {
     listAllActiveArcadeSessions(),
   );
   const [editingCoverFor, setEditingCoverFor] = useState<ArcadeGameId | null>(null);
+  const [viewingRulesFor, setViewingRulesFor] = useState<ArcadeGameId | null>(null);
+  const [settingsFor, setSettingsFor] = useState<{ id: ArcadeGameId; tab: 'options' | 'rules' | 'cards' } | null>(null);
 
   useEffect(() => {
     void hydrateArcadeCoversFromDb();
@@ -57,7 +60,6 @@ export default function PlayDicePage() {
     setSavedSessions(listAllActiveArcadeSessions());
   }
 
-  // --- Renderizar el juego interactivo seleccionado ---
   if (activeGameId === 'poker_dice') {
     return <PokerDiceGame customCover={customCovers.poker_dice} onBackToLobby={backToLobby} />;
   }
@@ -80,16 +82,14 @@ export default function PlayDicePage() {
     return <SieteMediaArcadeGame customCover={customCovers.siete_media} onBackToLobby={backToLobby} />;
   }
 
-  // --- SALÓN PRINCIPAL DE JUEGOS INTERACTIVOS ---
   return (
     <div className="space-y-5">
       <PageHeader
         eyebrow="Salón Interactivo · Dados 3D y Cartas"
-        title="Jugar"
-        subtitle="Juega directamente en la app solo, con amigos o contra la CPU (100 % local, sin gastar IA). Las partidas se guardan solas si sales."
+        title="Salón"
+        subtitle="Juega directamente en la app con amigos o contra la CPU (100 % local, sin gastar IA). Consulta sus reglas, personaliza ajustes e imágenes de cartas."
       />
 
-      {/* Bloque destacado de Partidas en Curso listas para continuar */}
       {savedSessions.length > 0 && (
         <section className="space-y-2.5">
           <div className="flex items-center gap-2">
@@ -152,14 +152,15 @@ export default function PlayDicePage() {
         </section>
       )}
 
-      {/* Galería visual de los 7 Juegos Interactivos */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Gamepad2 className="size-4 text-violet-400" />
-            <h2 className="text-base font-extrabold text-zinc-50">Elige un juego para empezar</h2>
+            <h2 className="text-base font-extrabold text-zinc-50">Juegos del Salón</h2>
           </div>
-          <span className="text-[11px] text-zinc-400">Toca ✏️ en un icono para subir tu propia imagen</span>
+          <span className="text-[11px] text-zinc-400">
+            📖 Reglas · ⚙️ Ajustes e imágenes de cartas · ✏️ Cambiar icono
+          </span>
         </div>
 
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
@@ -215,7 +216,24 @@ export default function PlayDicePage() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center gap-2">
+                <div className="mt-4 space-y-2">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setViewingRulesFor(g.id)}
+                      className="inline-flex h-8 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-2/75 text-xs font-bold text-zinc-200 hover:bg-surface-3"
+                    >
+                      <BookOpen className="size-3.5 text-violet-400" /> Reglas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsFor({ id: g.id, tab: 'options' })}
+                      className="inline-flex h-8 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-2/75 text-xs font-bold text-zinc-200 hover:bg-surface-3"
+                    >
+                      <SlidersHorizontal className="size-3.5 text-amber-400" /> {g.isCardGame ? 'Ajustes / Cartas' : 'Ajustes'}
+                    </button>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => openGame(g.id)}
@@ -244,6 +262,20 @@ export default function PlayDicePage() {
           onClose={() => setEditingCoverFor(null)}
         />
       )}
+
+      <ArcadeRulesSheet
+        gameId={viewingRulesFor}
+        open={viewingRulesFor !== null}
+        onClose={() => setViewingRulesFor(null)}
+        onOpenSettings={(id) => setSettingsFor({ id, tab: 'options' })}
+      />
+
+      <ArcadeGameSettingsDialog
+        gameId={settingsFor?.id ?? null}
+        open={settingsFor !== null}
+        initialTab={settingsFor?.tab ?? 'options'}
+        onClose={() => setSettingsFor(null)}
+      />
     </div>
   );
 }

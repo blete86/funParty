@@ -245,7 +245,7 @@ function MatchesTab() {
                     {m.game_name}
                     {m.match_origin === 'arcade' && (
                       <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                        Modo Jugar
+                        Salón
                       </span>
                     )}
                   </p>

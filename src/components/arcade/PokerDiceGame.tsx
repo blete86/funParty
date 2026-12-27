@@ -6,7 +6,9 @@ import { DICE_FACE_BY_KEY, DICE_FACES, type DiceFaceKey, type DiceFaceSpec } fro
 import { keys, useInvalidate } from '../../hooks/queries';
 import { api } from '../../lib/api';
 import {
+  ARCADE_STORE_EVENT,
   clearArcadeSession,
+  loadArcadeGameConfig,
   loadArcadeSession,
   saveArcadeSession,
 } from '../../lib/arcadeStore';
@@ -199,6 +201,14 @@ export function PokerDiceGame({
   const [recordInStats, setRecordInStats] = useState<boolean>(true);
   const [soundOn, setSoundOn] = useState<boolean>(true);
   const [savedToStatsDone, setSavedToStatsDone] = useState<boolean>(false);
+  const [gameCfg, setGameCfg] = useState(() => loadArcadeGameConfig('poker_dice'));
+  useEffect(() => {
+    const syncCfg = () => setGameCfg(loadArcadeGameConfig('poker_dice'));
+    window.addEventListener(ARCADE_STORE_EVENT, syncCfg);
+    return () => window.removeEventListener(ARCADE_STORE_EVENT, syncCfg);
+  }, []);
+  const maxRolls = gameCfg.rollsPerTurn === 2 ? 2 : 3;
+  const allowPleno = gameCfg.allowHotDicePleno !== false;
 
   const currentSeat = seats[turnIdx] ?? null;
   const currentUsedSet = useMemo(
@@ -386,7 +396,7 @@ export function PokerDiceGame({
   }
 
   function rollHumanOrCpuDice(explicitHoldIds?: Set<number>, explicitCommit?: DiceFaceKey | null) {
-    if (rolling || rollsUsed >= 3 || pendingResolution) return;
+    if (rolling || rollsUsed >= maxRolls || pendingResolution) return;
 
     let nextCommit = explicitCommit !== undefined ? explicitCommit : committedTurnFace;
     const nextLockedIds = new Set<number>(lockedHoldIds);
@@ -431,7 +441,7 @@ export function PokerDiceGame({
 
       // En la 3ª tirada de un HUMANO: NO desaparece sola! Si la figura ya está decidida (o solo queda 1 libre),
       // dejamos los dados en pantalla y mostramos el botón de confirmar y continuar para que se vea todo con calma.
-      if (currentSeat && !currentSeat.isCpu && nextRollNumber === 3) {
+      if (currentSeat && !currentSeat.isCpu && nextRollNumber >= maxRolls) {
         const freeFaces = ALL_FACE_KEYS.filter((f) => !currentUsedSet.has(f));
         const autoFace = nextCommit ?? (freeFaces.length === 1 ? freeFaces[0] : null);
         if (autoFace) {
@@ -445,7 +455,7 @@ export function PokerDiceGame({
   }
 
   function toggleHoldDie(dieId: number) {
-    if (!currentSeat || currentSeat.isCpu || rollsUsed === 0 || rollsUsed >= 3 || rolling || pendingResolution) return;
+    if (!currentSeat || currentSeat.isCpu || rollsUsed === 0 || rollsUsed >= maxRolls || rolling || pendingResolution) return;
     const targetDie = dice.find((d) => d.id === dieId);
     if (!targetDie) return;
 
@@ -478,7 +488,7 @@ export function PokerDiceGame({
   }
 
   function handleBankHotDicePleno(chosenFace: DiceFaceKey) {
-    if (rolling || rollsUsed === 0 || rollsUsed >= 3 || pendingResolution) return;
+    if (!allowPleno || rolling || rollsUsed === 0 || rollsUsed >= maxRolls || pendingResolution) return;
     haptic(25);
     playSoftDiceOrCardSound(soundOn, 'dice');
     setCommittedTurnFace(chosenFace);
@@ -496,7 +506,7 @@ export function PokerDiceGame({
       setRolling(false);
 
       // Si este nuevo lanzamiento es la 3ª tirada, también espera a pulsar Continuar!
-      if (nextRollNum === 3) {
+      if (nextRollNum >= maxRolls) {
         setPendingResolution({
           face: chosenFace,
           totalCount: nextBank + countMatchingInDice(freshDice, chosenFace),
@@ -518,8 +528,8 @@ export function PokerDiceGame({
         return;
       }
 
-      const plenoHits = detectHotDicePlenoFaces(dice, currentUsedSet, committedTurnFace);
-      if (plenoHits.length > 0 && rollsUsed < 3) {
+      const plenoHits = allowPleno ? detectHotDicePlenoFaces(dice, currentUsedSet, committedTurnFace) : [];
+      if (plenoHits.length > 0 && rollsUsed < maxRolls) {
         const chosenPleno =
           committedTurnFace ??
           [...plenoHits].sort((a, b) => DICE_FACE_BY_KEY[b].multiplier - DICE_FACE_BY_KEY[a].multiplier)[0];
@@ -528,8 +538,8 @@ export function PokerDiceGame({
         return;
       }
 
-      if (rollsUsed < 3) {
-        const plan = chooseCpuHoldPlan(dice, currentUsedSet, 3 - rollsUsed, committedTurnFace, lockedSet, lvl);
+      if (rollsUsed < maxRolls) {
+        const plan = chooseCpuHoldPlan(dice, currentUsedSet, maxRolls - rollsUsed, committedTurnFace, lockedSet, lvl);
         if (plan.shouldStandNow) {
           const finalFace =
             plan.nextCommittedFace ??
@@ -618,7 +628,7 @@ export function PokerDiceGame({
 
   const activeTargetFace = currentlyHeldNonWildFace;
   const hotPlenoFaces =
-    rollsUsed > 0 && rollsUsed < 3 && !rolling && !pendingResolution
+    allowPleno && rollsUsed > 0 && rollsUsed < maxRolls && !rolling && !pendingResolution
       ? detectHotDicePlenoFaces(dice, currentUsedSet, activeTargetFace)
       : [];
 
@@ -629,6 +639,7 @@ export function PokerDiceGame({
   return (
     <div className="space-y-4">
       <ArcadeTopBar
+        gameId="poker_dice"
         eyebrow={phase === 'finished' ? 'Partida finalizada' : `Ronda ${roundNum} de 6 · Dados de Póker 3D`}
         title={
           phase === 'finished'
@@ -678,7 +689,7 @@ export function PokerDiceGame({
               </div>
 
               <div className="flex items-center gap-1.5">
-                {[1, 2, 3].map((n) => (
+                {Array.from({ length: maxRolls }, (_, i) => i + 1).map((n) => (
                   <span
                     key={n}
                     className={cn(
@@ -760,7 +771,7 @@ export function PokerDiceGame({
                         <button
                           key={d.id}
                           type="button"
-                          disabled={currentSeat.isCpu || rolling || rollsUsed === 0 || rollsUsed >= 3 || Boolean(pendingResolution)}
+                          disabled={currentSeat.isCpu || rolling || rollsUsed === 0 || rollsUsed >= maxRolls || Boolean(pendingResolution)}
                           onClick={(e) => {
                             e.stopPropagation();
                             toggleHoldDie(d.id);
@@ -775,7 +786,7 @@ export function PokerDiceGame({
                             lockedOutThisTurn={!countsForPending && incompatibleNow}
                             delayIdx={idx}
                           />
-                          {rollsUsed > 0 && rollsUsed < 3 && !pendingResolution && (
+                          {rollsUsed > 0 && rollsUsed < maxRolls && !pendingResolution && (
                             <span
                               className={cn(
                                 'mt-1.5 inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[9px] font-extrabold tracking-wider uppercase',
@@ -816,7 +827,7 @@ export function PokerDiceGame({
                     })}
                   </div>
 
-                  {!currentSeat.isCpu && rollsUsed > 0 && rollsUsed < 3 && !rolling && !pendingResolution && (
+                  {!currentSeat.isCpu && rollsUsed > 0 && rollsUsed < maxRolls && !rolling && !pendingResolution && (
                     <p className="mt-3 text-center text-[11px] text-emerald-100/80">
                       {committedTurnFace
                         ? `Vas fijo a ${DICE_FACE_BY_KEY[committedTurnFace].shortName}: puedes apartar nuevos ${DICE_FACE_BY_KEY[committedTurnFace].shortName} o Puntos Rojos comodín.`
@@ -885,7 +896,7 @@ export function PokerDiceGame({
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
-                {rollsUsed < 3 ? (
+                {rollsUsed < maxRolls ? (
                   <Button
                     className="h-12 flex-1 text-sm sm:text-base"
                     disabled={rolling || (rollsUsed > 0 && dice.every((d) => d.held))}
@@ -904,7 +915,7 @@ export function PokerDiceGame({
                   </div>
                 )}
 
-                {rollsUsed > 0 && rollsUsed < 3 && activeTargetFace && !rolling && (
+                {rollsUsed > 0 && rollsUsed < maxRolls && activeTargetFace && !rolling && (
                   <Button
                     variant="secondary"
                     className="h-12 border-emerald-500/50 bg-emerald-600/25 text-xs font-extrabold text-emerald-100 hover:bg-emerald-600/40 sm:text-sm"
@@ -928,7 +939,7 @@ export function PokerDiceGame({
                   ? `Figura a sumar: ${DICE_FACE_BY_KEY[pendingResolution.face].shortName}`
                   : committedTurnFace
                     ? `Figura fijada: ${DICE_FACE_BY_KEY[committedTurnFace].shortName}`
-                    : rollsUsed === 3
+                    : rollsUsed >= maxRolls
                       ? '¿En qué figura libre quieres sumar?'
                       : 'Tus 6 figuras de la partida'}
               </p>

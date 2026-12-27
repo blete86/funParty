@@ -20,7 +20,7 @@ const NAV = [
   { to: '/nueva', label: 'Nueva', icon: PlusCircle },
   { to: '/reloj', label: 'Reloj', icon: Timer },
   { to: '/dashboard', label: 'Stats', icon: BarChart3 },
-  { to: '/jugar', label: 'Jugar', icon: Gamepad2 },
+  { to: '/jugar', label: 'Salón', icon: Gamepad2 },
   { to: '/ajustes', label: 'Ajustes', icon: Settings },
 ];
 

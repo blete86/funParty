@@ -364,7 +364,7 @@ export default function GameDetail() {
                     to={`/jugar?juego=${arcadeId}`}
                     className="flex h-12 min-w-[150px] flex-1 items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-500/20 px-3 text-sm font-extrabold text-amber-200 shadow-md transition-transform hover:bg-amber-500/30 active:scale-[0.99]"
                   >
-                    <Gamepad2 className="size-4 text-amber-300" /> Jugar interactivo / CPU
+                    <Gamepad2 className="size-4 text-amber-300" /> Jugar en Salón / CPU
                   </Link>
                 )}
               </>

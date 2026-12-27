@@ -1,10 +1,12 @@
 import {
   ArrowLeft,
+  BookOpen,
   Bot,
   Check,
   Crown,
   Play,
   RotateCcw,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
   Users,
@@ -12,18 +14,25 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { keys, useInvalidate, usePlayers } from '../../hooks/queries';
 import { api } from '../../lib/api';
-import { ARCADE_GAMES, clearArcadeSession, type ArcadeGameId, type SavedArcadeSessionSummary } from '../../lib/arcadeStore';
+import {
+  ARCADE_GAMES,
+  clearArcadeSession,
+  getEffectiveArcadeRules,
+  type ArcadeGameId,
+  type SavedArcadeSessionSummary,
+} from '../../lib/arcadeStore';
 import { PLAYER_COLORS } from '../../lib/constants';
 import { alpha, cn } from '../../lib/utils';
 import { ArcadeGameHeroArt } from '../ArcadeVisuals3D';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { Button } from '../ui/Button';
 import { Segmented } from '../ui/Segmented';
+import { ArcadeGameSettingsDialog, ArcadeRulesSheet } from './ArcadeRulesAndSettingsModal';
 
 export interface ArcadeSeat {
   id: string;
@@ -68,7 +77,6 @@ export function playSoftDiceOrCardSound(enabled: boolean, kind: 'dice' | 'card' 
   }
 }
 
-/** Registra el resultado final de cualquier minijuego en `Stats › Modo Jugar · Partidas individuales`. */
 export async function recordArcadeResultInStats(opts: {
   catalogGameId: string;
   gameTitleOverride?: string;
@@ -127,7 +135,7 @@ export function ArcadeMatchSetupCard({
   customCover?: string | null;
   savedSummary?: SavedArcadeSessionSummary | null;
   maxPlayers?: number;
-  rulesHighlight: React.ReactNode;
+  rulesHighlight?: React.ReactNode;
   onBackToLobby: () => void;
   onResumeSaved?: () => void;
   onDiscardSaved?: () => void;
@@ -136,6 +144,7 @@ export function ArcadeMatchSetupCard({
   const meta = ARCADE_GAMES.find((g) => g.id === gameId)!;
   const { data: savedPlayers = [] } = usePlayers();
 
+  // Ningún jugador habitual marcado por defecto al entrar (tal como pidió el usuario)
   const [selectedHumanIds, setSelectedHumanIds] = useState<string[]>([]);
   const [guestName, setGuestName] = useState('');
   const [guests, setGuests] = useState<{ id: string; name: string; avatar: string; color: string }[]>([]);
@@ -144,13 +153,11 @@ export function ArcadeMatchSetupCard({
   const [recordInStats, setRecordInStats] = useState<boolean>(true);
   const [soundOn, setSoundOn] = useState<boolean>(true);
 
-  const inited = useRef(false);
-  useEffect(() => {
-    if (!inited.current && savedPlayers.length > 0) {
-      inited.current = true;
-      setSelectedHumanIds([savedPlayers[0].id]);
-    }
-  }, [savedPlayers]);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'options' | 'rules' | 'cards'>('options');
+
+  const effRules = getEffectiveArcadeRules(gameId);
 
   function toggleHuman(pid: string) {
     setSelectedHumanIds((prev) => (prev.includes(pid) ? prev.filter((x) => x !== pid) : [...prev, pid]));
@@ -181,11 +188,8 @@ export function ArcadeMatchSetupCard({
     }
     for (const g of guests) built.push({ ...g, isCpu: false });
 
-    if (built.length === 0 && cpuCount === 0) {
-      return toast.error('Elige al menos 1 jugador humano o añade algún rival CPU.');
-    }
     if (built.length === 0) {
-      built.push({ id: 'human-local-1', name: 'Jugador 1', avatar: '🎲', color: '#8B5CF6', isCpu: false });
+      return toast.error('Toca al menos un jugador humano (o escribe un invitado) para empezar a jugar.');
     }
 
     const usedColors = new Set(built.map((b) => b.color.toUpperCase()));
@@ -217,20 +221,41 @@ export function ArcadeMatchSetupCard({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onBackToLobby}
-          className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
-        >
-          <ArrowLeft className="size-4" /> Salón Jugar
-        </button>
-        <span className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-[11px] font-bold text-zinc-300">
-          {meta.badge} · {meta.playersLabel}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBackToLobby}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+          >
+            <ArrowLeft className="size-4" /> Salón
+          </button>
+          <span className="rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-[11px] font-bold text-zinc-300">
+            {meta.badge} · {meta.playersLabel}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setRulesOpen(true)}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+          >
+            <BookOpen className="size-4 text-violet-400" /> Cómo se juega
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsTab('options');
+              setSettingsOpen(true);
+            }}
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+          >
+            <SlidersHorizontal className="size-4 text-amber-400" /> Ajustes{meta.isCardGame ? ' y Cartas' : ''}
+          </button>
+        </div>
       </div>
 
-      {/* Banner de Continuar Partida Guardada si salió a mitad */}
       {savedSummary && onResumeSaved && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-emerald-500/50 bg-emerald-500/12 p-4 shadow-md">
           <div>
@@ -253,12 +278,26 @@ export function ArcadeMatchSetupCard({
         </div>
       )}
 
-      <div className="card flex flex-wrap items-center gap-4 p-4">
-        <ArcadeGameHeroArt gameId={gameId} customSrc={customCover} />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-black tracking-tight text-zinc-50">{meta.title}</h1>
-          <p className="mt-1 text-xs leading-relaxed text-zinc-300">{meta.subtitle}</p>
+      <div className="card flex flex-wrap items-center justify-between gap-4 p-4">
+        <div className="flex items-center gap-4">
+          <ArcadeGameHeroArt gameId={gameId} customSrc={customCover} />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-2xl font-black tracking-tight text-zinc-50">{meta.title}</h1>
+            <p className="mt-1 text-xs leading-relaxed text-zinc-300">{meta.subtitle}</p>
+          </div>
         </div>
+        {meta.isCardGame && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setSettingsTab('cards');
+              setSettingsOpen(true);
+            }}
+          >
+            🃏 Personalizar imágenes de cartas
+          </Button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -267,13 +306,13 @@ export function ArcadeMatchSetupCard({
             <div className="flex items-center gap-2">
               <Users className="size-4 text-violet-400" />
               <h2 className="text-sm font-extrabold text-zinc-100">
-                1. Jugadores humanos ({selectedHumanIds.length + guests.length})
+                1. Elige quién juega ({selectedHumanIds.length + guests.length} seleccionados)
               </h2>
             </div>
             <span className="text-[11px] text-zinc-400">Máx. {maxPlayers} asientos</span>
           </div>
 
-          {savedPlayers.length > 0 && (
+          {savedPlayers.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {savedPlayers.map((p) => {
                 const active = selectedHumanIds.includes(p.id);
@@ -297,6 +336,10 @@ export function ArcadeMatchSetupCard({
                 );
               })}
             </div>
+          ) : (
+            <p className="text-xs text-zinc-400">
+              No tienes jugadores habituales guardados todavía. Escribe un nombre abajo para añadirte.
+            </p>
           )}
 
           {guests.length > 0 && (
@@ -323,7 +366,7 @@ export function ArcadeMatchSetupCard({
           <form onSubmit={addGuest} className="flex gap-2 pt-1">
             <input
               className="field h-10 flex-1 text-xs"
-              placeholder="Añadir jugador invitado..."
+              placeholder="O escribe el nombre de un jugador invitado..."
               value={guestName}
               onChange={(e) => setGuestName(e.target.value)}
             />
@@ -382,7 +425,7 @@ export function ArcadeMatchSetupCard({
                 onChange={(e) => setRecordInStats(e.target.checked)}
                 className="size-4 accent-violet-500"
               />
-              <span>Guardar en Stats › Modo Jugar</span>
+              <span>Guardar en Stats › Salón</span>
             </label>
             <button
               type="button"
@@ -400,12 +443,46 @@ export function ArcadeMatchSetupCard({
         </div>
       </div>
 
-      <div className="card p-4 text-xs leading-relaxed text-zinc-300">{rulesHighlight}</div>
+      {/* Resumen de reglas siempre visible con botón de abrir reglamento completo */}
+      <div className="card space-y-2.5 p-4 text-xs leading-relaxed text-zinc-300">
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-extrabold text-zinc-100">📖 Resumen rápido y reglas de {meta.title}</p>
+          <button
+            type="button"
+            onClick={() => setRulesOpen(true)}
+            className="text-xs font-bold text-violet-400 hover:underline"
+          >
+            Ver reglas completas paso a paso →
+          </button>
+        </div>
+        <p className="text-zinc-300">
+          <b>Objetivo:</b> {effRules.objective}
+        </p>
+        {rulesHighlight}
+      </div>
+
+      <ArcadeRulesSheet
+        gameId={gameId}
+        open={rulesOpen}
+        onClose={() => setRulesOpen(false)}
+        onOpenSettings={() => {
+          setSettingsTab('options');
+          setSettingsOpen(true);
+        }}
+      />
+
+      <ArcadeGameSettingsDialog
+        gameId={gameId}
+        open={settingsOpen}
+        initialTab={settingsTab}
+        onClose={() => setSettingsOpen(false)}
+      />
     </div>
   );
 }
 
 export function ArcadeTopBar({
+  gameId,
   title,
   eyebrow,
   soundOn,
@@ -413,6 +490,7 @@ export function ArcadeTopBar({
   onBackToLobby,
   onRestartSetup,
 }: {
+  gameId?: ArcadeGameId;
   title: string;
   eyebrow: string;
   soundOn: boolean;
@@ -420,37 +498,79 @@ export function ArcadeTopBar({
   onBackToLobby: () => void;
   onRestartSetup: () => void;
 }) {
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line-strong bg-surface/90 px-3.5 py-2.5 backdrop-blur">
-      <div className="flex items-center gap-2.5">
-        <button
-          type="button"
-          onClick={onBackToLobby}
-          title="Salir al Salón Jugar (tu partida queda guardada para continuar cuando quieras)"
-          className="inline-flex h-9 items-center gap-1 rounded-xl border border-line-strong bg-surface-2 px-2.5 text-xs font-bold text-zinc-200 hover:bg-surface-3"
-        >
-          <ArrowLeft className="size-4" /> Jugar
-        </button>
-        <div>
-          <p className="text-[10px] font-extrabold tracking-[0.15em] text-violet-400 uppercase">{eyebrow}</p>
-          <h1 className="text-sm font-extrabold text-zinc-50 sm:text-base">{title}</h1>
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line-strong bg-surface/90 px-3.5 py-2.5 backdrop-blur">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onBackToLobby}
+            title="Volver al Salón (tu partida queda guardada automáticamente)"
+            className="inline-flex h-9 items-center gap-1 rounded-xl border border-line-strong bg-surface-2 px-2.5 text-xs font-bold text-zinc-200 hover:bg-surface-3"
+          >
+            <ArrowLeft className="size-4" /> Salón
+          </button>
+          <div>
+            <p className="text-[10px] font-extrabold tracking-[0.15em] text-violet-400 uppercase">{eyebrow}</p>
+            <h1 className="text-sm font-extrabold text-zinc-50 sm:text-base">{title}</h1>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {gameId && (
+            <>
+              <button
+                type="button"
+                onClick={() => setRulesOpen(true)}
+                title="Ver reglas del juego"
+                className="inline-flex h-9 items-center gap-1 rounded-xl border border-line bg-surface-2 px-2.5 text-xs font-bold text-zinc-200 hover:bg-surface-3"
+              >
+                <BookOpen className="size-3.5 text-violet-400" />
+                <span className="hidden sm:inline">Reglas</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                title="Ajustes del juego e imágenes de cartas"
+                className="flex size-9 items-center justify-center rounded-xl border border-line bg-surface-2 text-zinc-200 hover:bg-surface-3"
+              >
+                <SlidersHorizontal className="size-4 text-amber-400" />
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={onToggleSound}
+            aria-label="Sonido"
+            className="flex size-9 items-center justify-center rounded-xl border border-line bg-surface-2 text-zinc-300 hover:bg-surface-3"
+          >
+            {soundOn ? <Volume2 className="size-4 text-violet-400" /> : <VolumeX className="size-4" />}
+          </button>
+          <Button variant="outline" size="sm" onClick={onRestartSetup}>
+            <RotateCcw className="size-3.5" /> Mesa
+          </Button>
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={onToggleSound}
-          aria-label="Sonido"
-          className="flex size-9 items-center justify-center rounded-xl border border-line bg-surface-2 text-zinc-300 hover:bg-surface-3"
-        >
-          {soundOn ? <Volume2 className="size-4 text-violet-400" /> : <VolumeX className="size-4" />}
-        </button>
-        <Button variant="outline" size="sm" onClick={onRestartSetup}>
-          <RotateCcw className="size-3.5" /> Ajustes mesa
-        </Button>
-      </div>
-    </div>
+      {gameId && (
+        <>
+          <ArcadeRulesSheet
+            gameId={gameId}
+            open={rulesOpen}
+            onClose={() => setRulesOpen(false)}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+          <ArcadeGameSettingsDialog
+            gameId={gameId}
+            open={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </>
+      )}
+    </>
   );
 }
 
@@ -510,7 +630,7 @@ export function ArcadeVictoryBanner({
         <p className="text-xs text-emerald-300">
           ✓ Resultado registrado en{' '}
           <Link to="/dashboard" className="font-bold underline">
-            Stats › Modo Jugar · Partidas individuales
+            Stats › Salón · Partidas individuales
           </Link>
         </p>
       )}
@@ -522,7 +642,7 @@ export function ArcadeVictoryBanner({
           Cambiar jugadores
         </Button>
         <Button variant="outline" onClick={onBackToLobby}>
-          Elegir otro juego
+          Volver al Salón
         </Button>
       </div>
     </motion.div>

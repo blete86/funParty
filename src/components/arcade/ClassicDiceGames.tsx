@@ -1,7 +1,7 @@
 import { Bot, Check, Dices, Flame } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { clearArcadeSession, loadArcadeSession, saveArcadeSession } from '../../lib/arcadeStore';
+import { ARCADE_STORE_EVENT, clearArcadeSession, loadArcadeGameConfig, loadArcadeSession, saveArcadeSession } from '../../lib/arcadeStore';
 import { haptic, playVictorySound } from '../../lib/sound';
 import { alpha, cn } from '../../lib/utils';
 import { Die3DPip } from '../ArcadeVisuals3D';
@@ -117,6 +117,15 @@ export function YahtzeeGame({
   const [soundOn, setSoundOn] = useState(true);
   const [savedDone, setSavedDone] = useState(false);
   const [cpuMsg, setCpuMsg] = useState<string | null>(null);
+  const [yCfg, setYCfg] = useState(() => loadArcadeGameConfig('yahtzee'));
+  useEffect(() => {
+    const fn = () => setYCfg(loadArcadeGameConfig('yahtzee'));
+    window.addEventListener(ARCADE_STORE_EVENT, fn);
+    return () => window.removeEventListener(ARCADE_STORE_EVENT, fn);
+  }, []);
+  const maxRolls = yCfg.rollsPerTurn === 2 ? 2 : 3;
+  const bonusThreshold = yCfg.upperBonusThreshold ?? 63;
+  const bonusPts = yCfg.upperBonusPoints ?? 35;
 
   const curSeat = seats[turnIdx] ?? null;
 
@@ -138,12 +147,12 @@ export function YahtzeeGame({
         (a, k) => a + (row[k] ?? 0),
         0,
       );
-      const bonus = upper >= 63 ? 35 : 0;
+      const bonus = upper >= bonusThreshold ? bonusPts : 0;
       const all = Object.values(row).reduce((a, b) => a + (b ?? 0), 0);
       out[s.id] = all + bonus;
     }
     return out;
-  }, [seats, scores]);
+  }, [seats, scores, bonusThreshold, bonusPts]);
 
   const ranking = useMemo(
     () => [...seats].map((s) => ({ seat: s, total: totals[s.id] ?? 0 })).sort((a, b) => b.total - a.total),
@@ -171,7 +180,7 @@ export function YahtzeeGame({
   }
 
   function roll(holdOverride?: Set<number>) {
-    if (rolling || rollsUsed >= 3) return;
+    if (rolling || rollsUsed >= maxRolls) return;
     haptic(16);
     playSoftDiceOrCardSound(soundOn, 'dice');
     setRolling(true);
@@ -222,7 +231,7 @@ export function YahtzeeGame({
             (a, k) => a + (r[k] ?? 0),
             0,
           );
-          finalTots[s.id] = Object.values(r).reduce((a, b) => a + (b ?? 0), 0) + (up >= 63 ? 35 : 0);
+          finalTots[s.id] = Object.values(r).reduce((a, b) => a + (b ?? 0), 0) + (up >= bonusThreshold ? bonusPts : 0);
         }
         const id = await recordArcadeResultInStats({
           catalogGameId: 'cubilete',
@@ -249,7 +258,7 @@ export function YahtzeeGame({
       }
       const vals = dice.map((d) => d.val);
       // Si ya tiene Generala o Escalera o Full libre con puntos altos, se planta
-      if (rollsUsed < 3) {
+      if (rollsUsed < maxRolls) {
         if ((used.yahtzee === undefined && evalYahtzeeCat(vals, 'yahtzee') === 50) ||
             (used.straight === undefined && evalYahtzeeCat(vals, 'straight') === 35)) {
           const cKey = used.yahtzee === undefined && evalYahtzeeCat(vals, 'yahtzee') === 50 ? 'yahtzee' : 'straight';
@@ -333,6 +342,7 @@ export function YahtzeeGame({
   return (
     <div className="space-y-4">
       <ArcadeTopBar
+        gameId="yahtzee"
         eyebrow={phase === 'finished' ? 'Partida finalizada' : `Ronda ${roundNum} de ${YAHTZEE_CATS.length} · Generala 3D`}
         title={phase === 'finished' ? `🏆 Ganador: ${ranking[0]?.seat.name}` : `Turno de ${curSeat?.name ?? ''}`}
         soundOn={soundOn}
@@ -366,7 +376,7 @@ export function YahtzeeGame({
                 </div>
               </div>
               <span className="rounded-full border border-blue-400/40 bg-blue-500/15 px-3 py-1 font-mono text-xs font-bold text-blue-200">
-                Tirada {rollsUsed}/3
+                Tirada {rollsUsed}/{maxRolls}
               </span>
             </div>
 
@@ -391,7 +401,7 @@ export function YahtzeeGame({
                   <button
                     key={d.id}
                     type="button"
-                    disabled={curSeat.isCpu || rolling || rollsUsed === 0 || rollsUsed >= 3}
+                    disabled={curSeat.isCpu || rolling || rollsUsed === 0 || rollsUsed >= maxRolls}
                     onClick={() => {
                       haptic(8);
                       setDice((prev) => prev.map((x) => (x.id === d.id ? { ...x, held: !x.held } : x)));
@@ -404,7 +414,7 @@ export function YahtzeeGame({
                       rolling={rolling && !(rollsUsed > 0 && d.held)}
                       delayIdx={i}
                     />
-                    {rollsUsed < 3 && (
+                    {rollsUsed < maxRolls && (
                       <span
                         className={cn(
                           'rounded-full px-2 py-0.5 text-[9px] font-black uppercase',
@@ -426,11 +436,11 @@ export function YahtzeeGame({
             ) : (
               <Button
                 className="h-12 w-full bg-blue-600 text-base hover:bg-blue-500"
-                disabled={rolling || rollsUsed >= 3 || (rollsUsed > 0 && dice.every((d) => d.held))}
+                disabled={rolling || rollsUsed >= maxRolls || (rollsUsed > 0 && dice.every((d) => d.held))}
                 onClick={() => roll()}
               >
                 <Dices className="size-5" />
-                {rollsUsed === 0 ? 'Tirar los 5 dados' : rollsUsed < 3 ? `Lanzar (${rollsUsed + 1}ª tirada)` : 'Elige categoría →'}
+                {rollsUsed === 0 ? 'Tirar los 5 dados' : rollsUsed < maxRolls ? `Lanzar (${rollsUsed + 1}ª tirada)` : 'Elige categoría →'}
               </Button>
             )}
           </div>
@@ -564,7 +574,13 @@ export function FarkleGame({
   const [dice, setDice] = useState<FarkleDie[]>(() =>
     [0, 1, 2, 3, 4, 5].map((i) => ({ id: i, val: i + 1, bankedInTurn: false, selectedNow: false })),
   );
-  const targetGoal = 5000;
+  const [fCfg, setFCfg] = useState(() => loadArcadeGameConfig('farkle'));
+  useEffect(() => {
+    const fn = () => setFCfg(loadArcadeGameConfig('farkle'));
+    window.addEventListener(ARCADE_STORE_EVENT, fn);
+    return () => window.removeEventListener(ARCADE_STORE_EVENT, fn);
+  }, []);
+  const targetGoal = fCfg.targetScore ?? 5000;
   const [recordInStats, setRecordInStats] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [savedDone, setSavedDone] = useState(false);
@@ -776,6 +792,7 @@ export function FarkleGame({
   return (
     <div className="space-y-4">
       <ArcadeTopBar
+        gameId="farkle"
         eyebrow={`Farkle · Meta ${targetGoal} pts`}
         title={phase === 'finished' ? `🏆 Ganador: ${ranking[0]?.seat.name}` : `Turno de ${curSeat?.name ?? ''}`}
         soundOn={soundOn}
@@ -929,15 +946,15 @@ export function FarkleGame({
 // ============================================================================
 // 3. MARTINETTI / CHICAGO (3 Dados 3D · Carrera Ida y Vuelta 1 → 12 → 1)
 // ============================================================================
-const MARTINETTI_TRACK = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+const MARTINETTI_ROUND_TRACK = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+const MARTINETTI_ONEWAY_TRACK = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
-/** Calcula hasta qué índice de `MARTINETTI_TRACK` avanza automáticamente con los 3 dados lanzados desde `startStepIdx`. */
-function computeMartinettiAdvance(vals: [number, number, number], startIdx: number): number {
+function computeMartinettiAdvance(vals: [number, number, number], startIdx: number, track: number[]): number {
   const [a, b, c] = vals;
   // Todas las sumas alcanzables con subconjuntos de los 3 dados (un mismo dado puede usarse para distintos escalones sucesivos en Martinetti tradicional!)
   const reachable = new Set<number>([a, b, c, a + b, a + c, b + c, a + b + c]);
   let idx = startIdx;
-  while (idx < MARTINETTI_TRACK.length && reachable.has(MARTINETTI_TRACK[idx])) {
+  while (idx < track.length && reachable.has(track[idx])) {
     idx++;
   }
   return idx;
@@ -973,6 +990,13 @@ export function MartinettiGame({
   const [recordInStats, setRecordInStats] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [savedDone, setSavedDone] = useState(false);
+  const [mCfg, setMCfg] = useState(() => loadArcadeGameConfig('martinetti'));
+  useEffect(() => {
+    const fn = () => setMCfg(loadArcadeGameConfig('martinetti'));
+    window.addEventListener(ARCADE_STORE_EVENT, fn);
+    return () => window.removeEventListener(ARCADE_STORE_EVENT, fn);
+  }, []);
+  const activeTrack = mCfg.roundTrip !== false ? MARTINETTI_ROUND_TRACK : MARTINETTI_ONEWAY_TRACK;
 
   const curSeat = seats[turnIdx] ?? null;
 
@@ -991,7 +1015,7 @@ export function MartinettiGame({
       [...seats]
         .map((s) => ({
           seat: s,
-          total: Math.round(((progressIdx[s.id] ?? 0) / MARTINETTI_TRACK.length) * 100),
+          total: Math.round(((progressIdx[s.id] ?? 0) / activeTrack.length) * 100),
         }))
         .sort((a, b) => b.total - a.total),
     [seats, progressIdx],
@@ -1023,7 +1047,7 @@ export function MartinettiGame({
       setRolling(false);
 
       const curStep = progressIdx[curSeat.id] ?? 0;
-      const newStep = computeMartinettiAdvance(nextVals, curStep);
+      const newStep = computeMartinettiAdvance(nextVals, curStep, activeTrack);
       const gained = newStep - curStep;
       setLastGainSteps(gained);
 
@@ -1031,14 +1055,14 @@ export function MartinettiGame({
         const nextMap = { ...progressIdx, [curSeat.id]: newStep };
         setProgressIdx(nextMap);
 
-        if (newStep >= MARTINETTI_TRACK.length) {
+        if (newStep >= activeTrack.length) {
           clearArcadeSession('martinetti');
           setHasSaved(false);
           setPhase('finished');
           if (soundOn) playVictorySound();
           if (recordInStats) {
             const pctTotals: Record<string, number> = {};
-            for (const s of seats) pctTotals[s.id] = Math.round(((nextMap[s.id] ?? 0) / MARTINETTI_TRACK.length) * 100);
+            for (const s of seats) pctTotals[s.id] = Math.round(((nextMap[s.id] ?? 0) / activeTrack.length) * 100);
             const id = await recordArcadeResultInStats({
               catalogGameId: 'cubilete',
               winCondition: 'high',
@@ -1106,12 +1130,13 @@ export function MartinettiGame({
     );
   }
 
-  const curTargetNum = curSeat ? MARTINETTI_TRACK[progressIdx[curSeat.id] ?? 0] : 1;
+  const curTargetNum = curSeat ? activeTrack[progressIdx[curSeat.id] ?? 0] : 1;
 
   return (
     <div className="space-y-4">
       <ArcadeTopBar
-        eyebrow="Martinetti · Carrera 1 → 12 → 1"
+        gameId="martinetti"
+        eyebrow={mCfg.roundTrip !== false ? 'Martinetti · Carrera 1 → 12 → 1' : 'Martinetti · Carrera 1 → 12'}
         title={
           phase === 'finished'
             ? `🏆 ¡${ranking[0]?.seat.name} completa la escalera!`
@@ -1146,7 +1171,7 @@ export function MartinettiGame({
                 <div>
                   <p className="font-extrabold text-zinc-50">{curSeat.name}</p>
                   <p className="text-xs text-zinc-400">
-                    Casilla {(progressIdx[curSeat.id] ?? 0) + 1} de {MARTINETTI_TRACK.length}
+                    Casilla {(progressIdx[curSeat.id] ?? 0) + 1} de {activeTrack.length}
                   </p>
                 </div>
               </div>
@@ -1195,8 +1220,8 @@ export function MartinettiGame({
             </p>
             {seats.map((s) => {
               const step = progressIdx[s.id] ?? 0;
-              const pct = Math.round((step / MARTINETTI_TRACK.length) * 100);
-              const nextNum = MARTINETTI_TRACK[step];
+              const pct = Math.round((step / activeTrack.length) * 100);
+              const nextNum = activeTrack[step];
               return (
                 <div key={s.id} className="space-y-1.5 rounded-2xl border border-line bg-surface-2/40 p-2.5">
                   <div className="flex items-center justify-between text-xs">
@@ -1208,7 +1233,7 @@ export function MartinettiGame({
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1">
-                    {MARTINETTI_TRACK.map((num, idx) => (
+                    {activeTrack.map((num, idx) => (
                       <span
                         key={idx}
                         className={cn(
