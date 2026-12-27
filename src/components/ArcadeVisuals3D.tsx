@@ -10,7 +10,70 @@ import { fitCardImageToShape } from './SpecialCardsSection';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 
-/** Dado de Póker en 3D biselado con volumen realista, brillo especular y marca visual cuando la figura ya se usó en otra ronda. */
+const POKER_NEIGHBORS: Record<DiceFaceKey, { top: DiceFaceKey; right: DiceFaceKey; back: DiceFaceKey; left: DiceFaceKey; bottom: DiceFaceKey }> = {
+  black7: { top: 'ace', right: 'k', back: 'q', left: 'j', bottom: 'red8' },
+  red8: { top: 'k', right: 'ace', back: 'j', left: 'q', bottom: 'black7' },
+  j: { top: 'ace', right: 'black7', back: 'k', left: 'red8', bottom: 'q' },
+  q: { top: 'red8', right: 'j', back: 'ace', left: 'k', bottom: 'black7' },
+  k: { top: 'black7', right: 'q', back: 'red8', left: 'ace', bottom: 'j' },
+  ace: { top: 'k', right: 'q', back: 'black7', left: 'red8', bottom: 'j' },
+};
+
+function PokerFaceSvg({ face }: { face: DiceFaceKey }) {
+  return (
+    <svg viewBox="0 0 64 64" className="h-[78%] w-[78%] select-none" aria-hidden>
+      {face === 'black7' && (
+        <g fill="#0f172a">
+          <circle cx="16" cy="15" r="5" />
+          <circle cx="16" cy="32" r="5" />
+          <circle cx="16" cy="49" r="5" />
+          <circle cx="32" cy="32" r="5" />
+          <circle cx="48" cy="15" r="5" />
+          <circle cx="48" cy="32" r="5" />
+          <circle cx="48" cy="49" r="5" />
+        </g>
+      )}
+      {face === 'red8' && (
+        <g fill="#dc2626">
+          <circle cx="15.5" cy="15" r="4.7" />
+          <circle cx="15.5" cy="32" r="4.7" />
+          <circle cx="15.5" cy="49" r="4.7" />
+          <circle cx="32" cy="22.5" r="4.7" />
+          <circle cx="32" cy="41.5" r="4.7" />
+          <circle cx="48.5" cy="15" r="4.7" />
+          <circle cx="48.5" cy="32" r="4.7" />
+          <circle cx="48.5" cy="49" r="4.7" />
+        </g>
+      )}
+      {face === 'j' && (
+        <text x="32" y="47" textAnchor="middle" fill="#0f172a" fontFamily="Georgia, serif" fontWeight="900" fontSize="42">
+          J
+        </text>
+      )}
+      {face === 'q' && (
+        <text x="32" y="46" textAnchor="middle" fill="#0f172a" fontFamily="Georgia, serif" fontWeight="900" fontSize="40">
+          Q
+        </text>
+      )}
+      {face === 'k' && (
+        <text x="32" y="47" textAnchor="middle" fill="#dc2626" fontFamily="Georgia, serif" fontWeight="900" fontSize="42">
+          K
+        </text>
+      )}
+      {face === 'ace' && (
+        <>
+          <circle cx="32" cy="32" r="14.5" fill="#dc2626" />
+          <circle cx="27.5" cy="27" r="3.8" fill="#fca5a5" opacity="0.55" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * Dado cúbico real en 3D (6 caras físicas en perspectiva con cara frontal, cara superior iluminada y cara lateral sombreada).
+ * Elimina el aspecto plano de ficha y gira en los 3 ejes al lanzar.
+ */
 export function Die3DPoker({
   face,
   held = false,
@@ -23,168 +86,220 @@ export function Die3DPoker({
   face: DiceFaceKey;
   held?: boolean;
   rolling?: boolean;
-  /** True si este símbolo (distinto del comodín Punto Rojo) ya fue puntuado por el jugador en una ronda previa. */
   alreadyUsedInPrevRound?: boolean;
-  /** True si en la ronda actual ya fijó otro símbolo distinto (y este dado tampoco es comodín). */
   lockedOutThisTurn?: boolean;
   size?: 'sm' | 'md' | 'lg';
   delayIdx?: number;
 }) {
-  const dim =
-    size === 'sm'
-      ? 'size-10 rounded-[11px]'
-      : size === 'md'
-        ? 'size-13 rounded-[14px]'
-        : 'size-16 rounded-[18px] sm:size-[72px]';
+  const px = size === 'sm' ? 36 : size === 'md' ? 48 : 58;
+  const half = px / 2;
+  const radius = size === 'sm' ? 6 : 9;
 
-  // El comodín (Punto Rojo / As) SIEMPRE puede cogerse incluso aunque la fila propia de As ya esté usada
   const dimmedUsed = face !== 'ace' && alreadyUsedInPrevRound;
   const dimmedIncompatible = face !== 'ace' && !dimmedUsed && lockedOutThisTurn;
+  const nb = POKER_NEIGHBORS[face];
+
+  const frontBg = dimmedUsed
+    ? 'linear-gradient(145deg, #cbd5e1 0%, #94a3b8 100%)'
+    : 'linear-gradient(145deg, #ffffff 0%, #f1f5f9 85%, #e2e8f0 100%)';
+  const topBg = dimmedUsed
+    ? 'linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 100%)'
+    : 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)';
+  const sideBg = dimmedUsed
+    ? 'linear-gradient(160deg, #94a3b8 0%, #64748b 100%)'
+    : 'linear-gradient(160deg, #e2e8f0 0%, #cbd5e1 100%)';
+
+  const faceBorder = held
+    ? '2px solid #f59e0b'
+    : dimmedUsed
+      ? '1.5px solid #64748b'
+      : '1.5px solid #cbd5e1';
+
+  const commonFaceStyle: React.CSSProperties = {
+    position: 'absolute',
+    width: px,
+    height: px,
+    borderRadius: radius,
+    border: faceBorder,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backfaceVisibility: 'hidden',
+    boxShadow: 'inset 0 0 5px rgba(15,23,42,0.12)',
+  };
 
   return (
-    <motion.div
-      animate={
-        rolling
-          ? {
-              rotateX: [0, 180, 360],
-              rotateY: [0, -180, -360],
-              rotateZ: [0, -22, 24, -12, 0],
-              y: [0, -18, 4, -8, 0],
-              scale: [1, 1.1, 0.94, 1.04, 1],
-            }
-          : {
-              rotateX: held ? 8 : 0,
-              rotateY: held ? -6 : 0,
-              rotateZ: 0,
-              y: held ? -6 : 0,
-              scale: held ? 1.05 : 1,
-            }
-      }
-      transition={{ duration: rolling ? 0.38 : 0.18, delay: rolling ? delayIdx * 0.03 : 0 }}
-      style={{
-        transformStyle: 'preserve-3d',
-        background: dimmedUsed
-          ? 'linear-gradient(145deg, #cbd5e1 0%, #94a3b8 55%, #64748b 100%)'
-          : 'linear-gradient(145deg, #ffffff 0%, #f1f5f9 58%, #cbd5e1 100%)',
-        boxShadow: held
-          ? '0 12px 24px -4px rgba(251, 191, 36, 0.6), 0 5px 0 #b45309, inset 0 2px 3px rgba(255,255,255,0.95)'
-          : dimmedUsed
-            ? '0 4px 10px rgba(0,0,0,0.45), 0 4px 0 #475569, inset 0 1px 2px rgba(255,255,255,0.5)'
-            : '0 10px 20px -4px rgba(0,0,0,0.55), 0 5px 0 #94a3b8, inset 0 2px 4px rgba(255,255,255,0.95)',
-      }}
+    <div
       className={cn(
-        'relative inline-flex shrink-0 items-center justify-center border select-none',
-        held ? 'border-amber-400 ring-2 ring-amber-300' : dimmedUsed ? 'border-slate-500/80 opacity-60' : 'border-white/90',
+        'relative inline-flex shrink-0 items-center justify-center select-none',
+        dimmedUsed && 'opacity-65',
         dimmedIncompatible && 'opacity-50',
-        dim,
       )}
+      style={{
+        width: px + 10,
+        height: px + 12,
+        perspective: 520,
+      }}
     >
-      {/* Bisel interior cóncavo 3D */}
+      {/* Sombra proyectada en el tapete debajo del cubo 3D */}
       <div
-        className="pointer-events-none absolute inset-[9%] rounded-[24%]"
+        className="pointer-events-none absolute bottom-0.5 rounded-xl blur-[5px] transition-all"
         style={{
-          background: dimmedUsed
-            ? 'radial-gradient(circle at 35% 30%, #e2e8f0, #94a3b8)'
-            : 'radial-gradient(circle at 32% 28%, #ffffff 0%, #f8fafc 65%, #e2e8f0 100%)',
-          boxShadow: 'inset 0 2px 4px rgba(15,23,42,0.14), 0 1px 1px rgba(255,255,255,0.9)',
+          width: px * 0.88,
+          height: px * 0.28,
+          background: held ? 'rgba(245, 158, 11, 0.65)' : 'rgba(0, 0, 0, 0.62)',
+          transform: held ? 'translateY(3px) scale(1.06)' : 'translateY(1px)',
         }}
       />
 
-      <svg viewBox="0 0 64 64" className="relative z-10 h-[76%] w-[76%] drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)]" aria-hidden>
-        {face === 'black7' && (
-          <g fill="#1e293b">
-            <circle cx="17" cy="15" r="5.2" />
-            <circle cx="17" cy="32" r="5.2" />
-            <circle cx="17" cy="49" r="5.2" />
-            <circle cx="32" cy="32" r="5.2" />
-            <circle cx="47" cy="15" r="5.2" />
-            <circle cx="47" cy="32" r="5.2" />
-            <circle cx="47" cy="49" r="5.2" />
-          </g>
-        )}
-        {face === 'red8' && (
-          <g fill="#e11d48">
-            <circle cx="16" cy="15" r="4.8" />
-            <circle cx="16" cy="32" r="4.8" />
-            <circle cx="16" cy="49" r="4.8" />
-            <circle cx="32" cy="23" r="4.8" />
-            <circle cx="32" cy="41" r="4.8" />
-            <circle cx="48" cy="15" r="4.8" />
-            <circle cx="48" cy="32" r="4.8" />
-            <circle cx="48" cy="49" r="4.8" />
-          </g>
-        )}
-        {face === 'j' && (
-          <text x="32" y="47" textAnchor="middle" fill="#0f172a" fontWeight="900" fontSize="42">
-            J
-          </text>
-        )}
-        {face === 'q' && (
-          <text x="32" y="46" textAnchor="middle" fill="#0f172a" fontWeight="900" fontSize="40">
-            Q
-          </text>
-        )}
-        {face === 'k' && (
-          <text x="32" y="47" textAnchor="middle" fill="#e11d48" fontWeight="900" fontSize="42">
-            K
-          </text>
-        )}
-        {face === 'ace' && (
-          <>
-            <circle cx="32" cy="32" r="14.5" fill="#e11d48" />
-            <circle cx="27.5" cy="27" r="4" fill="#fda4af" opacity="0.55" />
-          </>
-        )}
-      </svg>
+      <motion.div
+        animate={
+          rolling
+            ? {
+                rotateX: [-16, 340, 704],
+                rotateY: [-20, -380, -740],
+                rotateZ: [0, 145, 0],
+                y: [0, -18, 2, -6, 0],
+              }
+            : {
+                rotateX: held ? -12 : -17,
+                rotateY: held ? -14 : -21,
+                rotateZ: 0,
+                y: held ? -6 : 0,
+              }
+        }
+        transition={{
+          duration: rolling ? 0.48 : 0.2,
+          delay: rolling ? delayIdx * 0.035 : 0,
+          ease: rolling ? 'easeOut' : 'easeInOut',
+        }}
+        style={{
+          width: px,
+          height: px,
+          position: 'relative',
+          transformStyle: 'preserve-3d',
+        }}
+      >
+        {/* Núcleo interno sólido para tapar las esquinas redondeadas entre las aristas del cubo */}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 2,
+            background: held ? '#f59e0b' : dimmedUsed ? '#64748b' : '#cbd5e1',
+            transform: 'translateZ(0px)',
+            borderRadius: radius,
+          }}
+        />
 
-      {/* Etiqueta visual de figura ya jugada en rondas previas (nunca en el comodín Punto Rojo) */}
+        {/* Cara Frontal (resultado principal) */}
+        <div style={{ ...commonFaceStyle, background: frontBg, transform: `rotateY(0deg) translateZ(${half}px)` }}>
+          <PokerFaceSvg face={face} />
+        </div>
+
+        {/* Cara Superior (visible en perspectiva 3D arriba) */}
+        <div style={{ ...commonFaceStyle, background: topBg, transform: `rotateX(90deg) translateZ(${half}px)` }}>
+          <div className="opacity-85">
+            <PokerFaceSvg face={nb.top} />
+          </div>
+        </div>
+
+        {/* Cara Derecha (visible en perspectiva 3D a la derecha, más sombreada) */}
+        <div style={{ ...commonFaceStyle, background: sideBg, transform: `rotateY(90deg) translateZ(${half}px)` }}>
+          <div className="opacity-75">
+            <PokerFaceSvg face={nb.right} />
+          </div>
+        </div>
+
+        {/* Caras traseras para el giro completo 360° al rodar */}
+        <div style={{ ...commonFaceStyle, background: sideBg, transform: `rotateY(-90deg) translateZ(${half}px)` }}>
+          <PokerFaceSvg face={nb.left} />
+        </div>
+        <div style={{ ...commonFaceStyle, background: sideBg, transform: `rotateX(-90deg) translateZ(${half}px)` }}>
+          <PokerFaceSvg face={nb.bottom} />
+        </div>
+        <div style={{ ...commonFaceStyle, background: frontBg, transform: `rotateY(180deg) translateZ(${half}px)` }}>
+          <PokerFaceSvg face={nb.back} />
+        </div>
+      </motion.div>
+
+      {held && (
+        <span className="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-amber-400/90" />
+      )}
+
       {dimmedUsed && (
         <span
           title="Símbolo ya usado en una ronda anterior"
-          className="pointer-events-none absolute -top-1.5 -right-1.5 z-20 flex items-center gap-0.5 rounded-full border border-slate-300/60 bg-slate-900/90 px-1.5 py-0.5 text-[8px] font-black text-slate-200 shadow"
+          className="pointer-events-none absolute -top-1 -right-1 z-20 flex items-center gap-0.5 rounded-full border border-slate-300/60 bg-slate-900/95 px-1.5 py-0.5 text-[8px] font-black text-slate-200 shadow"
         >
           <Lock className="size-2.5 text-rose-400" /> Usado
         </span>
       )}
-    </motion.div>
+    </div>
   );
 }
 
 const PIP_POSITIONS: Record<number, [number, number][]> = {
   1: [[32, 32]],
   2: [
-    [18, 18],
-    [46, 46],
+    [17, 17],
+    [47, 47],
   ],
   3: [
-    [18, 18],
+    [17, 17],
     [32, 32],
-    [46, 46],
+    [47, 47],
   ],
   4: [
-    [18, 18],
-    [46, 18],
-    [18, 46],
-    [46, 46],
+    [17, 17],
+    [47, 17],
+    [17, 47],
+    [47, 47],
   ],
   5: [
-    [18, 18],
-    [46, 18],
+    [17, 17],
+    [47, 17],
     [32, 32],
-    [18, 46],
-    [46, 46],
+    [17, 47],
+    [47, 47],
   ],
   6: [
-    [18, 16],
-    [46, 16],
-    [18, 32],
-    [46, 32],
-    [18, 48],
-    [46, 48],
+    [17, 15],
+    [47, 15],
+    [17, 32],
+    [47, 32],
+    [17, 49],
+    [47, 49],
   ],
 };
 
-/** Dado numérico clásico (1 al 6) en 3D con puntos grabados y animación de giro espacial. */
+const PIP_NEIGHBORS: Record<number, { top: number; right: number; left: number; bottom: number; back: number }> = {
+  1: { top: 5, right: 3, left: 4, bottom: 2, back: 6 },
+  2: { top: 1, right: 3, left: 4, bottom: 6, back: 5 },
+  3: { top: 5, right: 6, left: 1, bottom: 2, back: 4 },
+  4: { top: 5, right: 1, left: 6, bottom: 2, back: 3 },
+  5: { top: 6, right: 3, left: 4, bottom: 1, back: 2 },
+  6: { top: 2, right: 3, left: 4, bottom: 5, back: 1 },
+};
+
+function PipFaceSvg({ val, darkBg = false }: { val: number; darkBg?: boolean }) {
+  const v = Math.min(6, Math.max(1, Math.round(val || 1)));
+  const pips = PIP_POSITIONS[v] ?? PIP_POSITIONS[1];
+  return (
+    <svg viewBox="0 0 64 64" className="h-[78%] w-[78%] select-none" aria-hidden>
+      {pips.map(([cx, cy], idx) => (
+        <circle
+          key={idx}
+          cx={cx}
+          cy={cy}
+          r={v === 1 ? 8 : 5.6}
+          fill={v === 1 && !darkBg ? '#dc2626' : '#0f172a'}
+        />
+      ))}
+    </svg>
+  );
+}
+
+/** Dado numérico clásico (1 al 6) como cubo real de 6 caras en 3D con perspectiva volumétrica. */
 export function Die3DPip({
   value,
   held = false,
@@ -203,68 +318,122 @@ export function Die3DPip({
   delayIdx?: number;
 }) {
   const v = Math.min(6, Math.max(1, Math.round(value || 1)));
-  const pips = PIP_POSITIONS[v] ?? PIP_POSITIONS[1];
-  const dim =
-    size === 'sm'
-      ? 'size-9 rounded-[10px]'
-      : size === 'md'
-        ? 'size-12 rounded-[14px]'
-        : 'size-15 rounded-[17px] sm:size-16';
+  const nb = PIP_NEIGHBORS[v] ?? PIP_NEIGHBORS[1];
+  const px = size === 'sm' ? 34 : size === 'md' ? 46 : 56;
+  const half = px / 2;
+  const radius = size === 'sm' ? 6 : 9;
+
+  const frontBg = banked
+    ? 'linear-gradient(145deg, #fde68a 0%, #f59e0b 100%)'
+    : 'linear-gradient(145deg, #ffffff 0%, #f1f5f9 85%, #e2e8f0 100%)';
+  const topBg = banked
+    ? 'linear-gradient(135deg, #fef3c7 0%, #fbbf24 100%)'
+    : 'linear-gradient(135deg, #ffffff 0%, #f8fafc 100%)';
+  const sideBg = banked
+    ? 'linear-gradient(160deg, #f59e0b 0%, #b45309 100%)'
+    : 'linear-gradient(160deg, #e2e8f0 0%, #cbd5e1 100%)';
+
+  const faceBorder = held
+    ? `2px solid ${accentHex}`
+    : banked
+      ? '1.5px solid #b45309'
+      : '1.5px solid #cbd5e1';
+
+  const commonFaceStyle: React.CSSProperties = {
+    position: 'absolute',
+    width: px,
+    height: px,
+    borderRadius: radius,
+    border: faceBorder,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backfaceVisibility: 'hidden',
+    boxShadow: 'inset 0 0 5px rgba(15,23,42,0.12)',
+  };
 
   return (
-    <motion.div
-      animate={
-        rolling
-          ? {
-              rotateX: [0, 210, 360],
-              rotateY: [0, 180, 360],
-              rotateZ: [0, 26, -20, 12, 0],
-              y: [0, -16, 4, 0],
-              scale: [1, 1.08, 0.95, 1],
-            }
-          : {
-              rotateX: held ? 8 : 0,
-              rotateY: held ? -6 : 0,
-              rotateZ: 0,
-              y: held ? -5 : 0,
-              scale: held ? 1.05 : 1,
-            }
-      }
-      transition={{ duration: rolling ? 0.36 : 0.18, delay: rolling ? delayIdx * 0.028 : 0 }}
+    <div
+      className="relative inline-flex shrink-0 items-center justify-center select-none"
       style={{
-        background: banked
-          ? 'linear-gradient(145deg, #fde68a 0%, #f59e0b 75%, #b45309 100%)'
-          : 'linear-gradient(145deg, #ffffff 0%, #f1f5f9 60%, #cbd5e1 100%)',
-        boxShadow: held
-          ? `0 12px 22px -4px ${alpha(accentHex, 0.6)}, 0 5px 0 ${accentHex}, inset 0 2px 3px rgba(255,255,255,0.95)`
-          : banked
-            ? '0 6px 14px rgba(245,158,11,0.35), 0 4px 0 #92400e, inset 0 2px 3px rgba(255,255,255,0.8)'
-            : '0 10px 18px -4px rgba(0,0,0,0.55), 0 5px 0 #94a3b8, inset 0 2px 4px rgba(255,255,255,0.95)',
+        width: px + 10,
+        height: px + 12,
+        perspective: 520,
       }}
-      className={cn(
-        'relative inline-flex shrink-0 items-center justify-center border select-none',
-        held ? 'border-amber-300 ring-2 ring-amber-300' : 'border-white/90',
-        dim,
-      )}
     >
       <div
-        className="pointer-events-none absolute inset-[9%] rounded-[24%]"
+        className="pointer-events-none absolute bottom-0.5 rounded-xl blur-[5px] transition-all"
         style={{
-          background: banked
-            ? 'radial-gradient(circle at 32% 28%, #fef3c7, #f59e0b)'
-            : 'radial-gradient(circle at 32% 28%, #ffffff 0%, #f8fafc 65%, #e2e8f0 100%)',
-          boxShadow: 'inset 0 2px 4px rgba(15,23,42,0.14)',
+          width: px * 0.88,
+          height: px * 0.28,
+          background: held ? alpha(accentHex, 0.65) : 'rgba(0, 0, 0, 0.62)',
+          transform: held ? 'translateY(3px) scale(1.06)' : 'translateY(1px)',
         }}
       />
-      <svg viewBox="0 0 64 64" className="relative z-10 h-[76%] w-[76%]" aria-hidden>
-        {pips.map(([cx, cy], idx) => (
-          <g key={idx}>
-            <circle cx={cx} cy={cy + 1} r={v === 1 ? 8 : 5.6} fill="rgba(255,255,255,0.7)" />
-            <circle cx={cx} cy={cy} r={v === 1 ? 8 : 5.6} fill={v === 1 && !banked ? '#e11d48' : '#0f172a'} />
-          </g>
-        ))}
-      </svg>
-    </motion.div>
+
+      <motion.div
+        animate={
+          rolling
+            ? {
+                rotateX: [-16, 360, 704],
+                rotateY: [-20, 380, 700],
+                rotateZ: [0, -140, 0],
+                y: [0, -16, 2, 0],
+              }
+            : {
+                rotateX: held ? -12 : -17,
+                rotateY: held ? -14 : -21,
+                rotateZ: 0,
+                y: held ? -6 : 0,
+              }
+        }
+        transition={{
+          duration: rolling ? 0.46 : 0.2,
+          delay: rolling ? delayIdx * 0.035 : 0,
+          ease: rolling ? 'easeOut' : 'easeInOut',
+        }}
+        style={{
+          width: px,
+          height: px,
+          position: 'relative',
+          transformStyle: 'preserve-3d',
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            inset: 2,
+            background: held ? accentHex : banked ? '#d97706' : '#cbd5e1',
+            borderRadius: radius,
+          }}
+        />
+        <div style={{ ...commonFaceStyle, background: frontBg, transform: `rotateY(0deg) translateZ(${half}px)` }}>
+          <PipFaceSvg val={v} darkBg={banked} />
+        </div>
+        <div style={{ ...commonFaceStyle, background: topBg, transform: `rotateX(90deg) translateZ(${half}px)` }}>
+          <PipFaceSvg val={nb.top} darkBg={banked} />
+        </div>
+        <div style={{ ...commonFaceStyle, background: sideBg, transform: `rotateY(90deg) translateZ(${half}px)` }}>
+          <PipFaceSvg val={nb.right} darkBg={banked} />
+        </div>
+        <div style={{ ...commonFaceStyle, background: sideBg, transform: `rotateY(-90deg) translateZ(${half}px)` }}>
+          <PipFaceSvg val={nb.left} darkBg={banked} />
+        </div>
+        <div style={{ ...commonFaceStyle, background: sideBg, transform: `rotateX(-90deg) translateZ(${half}px)` }}>
+          <PipFaceSvg val={nb.bottom} darkBg={banked} />
+        </div>
+        <div style={{ ...commonFaceStyle, background: frontBg, transform: `rotateY(180deg) translateZ(${half}px)` }}>
+          <PipFaceSvg val={nb.back} darkBg={banked} />
+        </div>
+      </motion.div>
+
+      {held && (
+        <span
+          className="pointer-events-none absolute inset-0 rounded-2xl ring-2"
+          style={{ borderColor: accentHex, boxShadow: `0 0 0 2px ${accentHex}` }}
+        />
+      )}
+    </div>
   );
 }
 

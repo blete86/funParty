@@ -370,9 +370,22 @@ export function YahtzeeGame({
               </span>
             </div>
 
-            <div className="flex min-h-[175px] flex-wrap items-center justify-center gap-3 rounded-3xl border-2 border-blue-500/30 bg-gradient-to-b from-blue-950/50 to-zinc-950 p-4">
+            <div
+              role={!curSeat.isCpu && rollsUsed === 0 && !rolling ? 'button' : undefined}
+              tabIndex={!curSeat.isCpu && rollsUsed === 0 && !rolling ? 0 : undefined}
+              onClick={() => {
+                if (!curSeat.isCpu && rollsUsed === 0 && !rolling) roll();
+              }}
+              className={cn(
+                'flex min-h-[185px] flex-wrap items-center justify-center gap-3 rounded-3xl border-2 border-blue-500/30 bg-gradient-to-b from-blue-950/50 to-zinc-950 p-4',
+                !curSeat.isCpu && rollsUsed === 0 && !rolling && 'cursor-pointer hover:border-blue-400/70',
+              )}
+            >
               {rollsUsed === 0 && !rolling ? (
-                <p className="text-sm font-bold text-zinc-300">Pulsa «Tirar dados» para lanzar</p>
+                <div className="space-y-2 text-center select-none">
+                  <Dices className="mx-auto size-11 text-blue-400" />
+                  <p className="text-sm font-bold text-zinc-200">Toca aquí o pulsa «Tirar los 5 dados» para empezar</p>
+                </div>
               ) : (
                 dice.map((d, i) => (
                   <button
@@ -822,9 +835,22 @@ export function FarkleGame({
               )}
             </div>
 
-            <div className="flex min-h-[175px] flex-wrap items-center justify-center gap-3 rounded-3xl border-2 border-orange-500/30 bg-gradient-to-b from-orange-950/40 to-zinc-950 p-4">
+            <div
+              role={!curSeat.isCpu && !rolledOnce && !rolling ? 'button' : undefined}
+              tabIndex={!curSeat.isCpu && !rolledOnce && !rolling ? 0 : undefined}
+              onClick={() => {
+                if (!curSeat.isCpu && !rolledOnce && !rolling) rollActiveDice(false);
+              }}
+              className={cn(
+                'flex min-h-[185px] flex-wrap items-center justify-center gap-3 rounded-3xl border-2 border-orange-500/30 bg-gradient-to-b from-orange-950/40 to-zinc-950 p-4',
+                !curSeat.isCpu && !rolledOnce && !rolling && 'cursor-pointer hover:border-orange-400/70',
+              )}
+            >
               {!rolledOnce && !rolling ? (
-                <p className="text-sm font-bold text-zinc-300">Pulsa «Lanzar 6 dados» para iniciar tu turno</p>
+                <div className="space-y-2 text-center select-none">
+                  <Dices className="mx-auto size-11 text-orange-400" />
+                  <p className="text-sm font-bold text-zinc-200">Toca aquí o pulsa «Lanzar los 6 dados» para empezar</p>
+                </div>
               ) : (
                 dice.map((d, i) => (
                   <button

@@ -1,4 +1,4 @@
-import { Bot, Check, Dices, Flame, Lock, Sparkles, Trophy } from 'lucide-react';
+import { ArrowRight, Bot, Check, Dices, Flame, Lock, Sparkles, Trophy } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -31,6 +31,11 @@ interface DieState {
   held: boolean;
 }
 
+interface PendingTurnResolution {
+  face: DiceFaceKey;
+  totalCount: number;
+}
+
 interface PokerDiceSessionState {
   seats: ArcadeSeat[];
   scoresMatrix: Record<string, Partial<Record<DiceFaceKey, number>>>;
@@ -38,11 +43,10 @@ interface PokerDiceSessionState {
   turnIdx: number;
   rollsUsed: number;
   dice: DieState[];
-  /** Símbolo (distinto del comodín Punto Rojo) ya comprometido en esta ronda desde tiradas anteriores. Una vez fijado, es el que se juega sí o sí. */
   committedTurnFace: DiceFaceKey | null;
-  /** Dados apartados en tiradas previas de este mismo turno que ya no pueden desmarcarse cuando pertenecen al símbolo fijado. */
   lockedHoldIds: number[];
   bankedDiceCount: number;
+  pendingResolution?: PendingTurnResolution | null;
   recordInStats: boolean;
   soundOn: boolean;
 }
@@ -51,7 +55,6 @@ function randomFace(): DiceFaceKey {
   return ALL_FACE_KEYS[Math.floor(Math.random() * ALL_FACE_KEYS.length)];
 }
 
-/** Cuenta cuántos de los 5 dados sirven para `targetFace` (incluyendo `ace` Punto Rojo como comodín). */
 function countMatchingInDice(dice: DieState[], targetFace: DiceFaceKey): number {
   if (targetFace === 'ace') {
     return dice.filter((d) => d.face === 'ace').length;
@@ -59,10 +62,6 @@ function countMatchingInDice(dice: DieState[], targetFace: DiceFaceKey): number 
   return dice.filter((d) => d.face === targetFace || d.face === 'ace').length;
 }
 
-/**
- * Comprueba si los 5 dados actuales son PLENO REAL de 5 iguales (figura disponible + comodines As).
- * Probabilidad real en una tirada limpia de 5 dados para una figura fija = (2/6)^5 = 0.41%, o con dados apartados solo si acaban saliendo los 5 reales.
- */
 function detectHotDicePlenoFaces(
   dice: DieState[],
   usedFaces: Set<DiceFaceKey>,
@@ -75,12 +74,6 @@ function detectHotDicePlenoFaces(
   return candidates.filter((fk) => countMatchingInDice(dice, fk) === 5);
 }
 
-/**
- * Motor probabilístico realista para la CPU (con 5 dados totalmente aleatorios e independientes `1/6`):
- * - Si ya comprometió un símbolo no-comodín en tirada previa (`committedTurnFace`), respeta estrictamente la regla oficial:
- *   jamás cambia a otro símbolo y solo aparta más dados de ese mismo símbolo o comodines Punto Rojo.
- * - Solo intenta un segundo lanzamiento tras pleno cuando realmente le han salido los 5 iguales por puro azar (1/6 por dado).
- */
 function chooseCpuHoldPlan(
   dice: DieState[],
   usedFaces: Set<DiceFaceKey>,
@@ -89,7 +82,6 @@ function chooseCpuHoldPlan(
   lockedHoldIds: Set<number>,
   level: 'normal' | 'expert',
 ): { nextCommittedFace: DiceFaceKey | null; holdIds: Set<number>; shouldStandNow: boolean } {
-  // Caso A: Ya había fijado un símbolo no-comodín en esta ronda -> obligado a seguir con él
   if (committedFace) {
     const holdIds = new Set<number>(lockedHoldIds);
     for (const d of dice) {
@@ -97,16 +89,12 @@ function chooseCpuHoldPlan(
         holdIds.add(d.id);
       }
     }
-    // Si tiene 4 iguales y solo queda 1 dado suelto, siempre tira el 5º dado buscando mejorar (sin trucos, azar puro 2/6)
     const shouldStandNow = holdIds.size >= 5;
     return { nextCommittedFace: committedFace, holdIds, shouldStandNow };
   }
 
-  // Caso B: Todavía no ha fijado símbolo no-comodín (1ª tirada, o en la anterior solo cogió comodines o nada)
   const available = ALL_FACE_KEYS.filter((f) => !usedFaces.has(f));
   const nonWildAvail = available.filter((f) => f !== 'ace');
-
-  // Si en la mesa solo hay comodines útiles y ningún grupo decente de figura libre, puede apartar solo los comodines sin comprometer figura aún!
   const wildCount = dice.filter((d) => d.face === 'ace').length;
 
   let bestFace: DiceFaceKey = available[0] ?? 'black7';
@@ -121,7 +109,6 @@ function chooseCpuHoldPlan(
     let utility = (totalMatches + expectedGain) * spec.multiplier;
 
     if (level === 'expert') {
-      // Evita comprometer una figura alta si no tiene ni siquiera 1 dado natural de esa figura todavía
       if (fk !== 'ace' && naturalOfFk === 0) utility -= 8;
       if (fk === 'ace' && wildCount <= 1 && nonWildAvail.length >= 2) utility -= 5;
     }
@@ -132,7 +119,6 @@ function chooseCpuHoldPlan(
     }
   }
 
-  // Si eligió As o no salió ningún dado natural de `bestFace`, aparta únicamente los comodines (dejando abierta la elección para la siguiente tirada!)
   const naturalBest = bestFace === 'ace' ? 0 : dice.filter((d) => d.face === bestFace).length;
   if (bestFace === 'ace' || naturalBest === 0) {
     const onlyWilds = new Set<number>();
@@ -170,7 +156,7 @@ function chooseCpuCategoryWhenUncommitted(
     const mult = DICE_FACE_BY_KEY[fk].multiplier;
     let score = cnt * mult;
     if (level === 'expert' && available.length > 1 && cnt <= 1) {
-      score -= mult * 2.4; // sacrifica Negros/Rojos cuando sale jugada floja
+      score -= mult * 2.4;
     }
     if (score > bestScore) {
       bestScore = score;
@@ -204,10 +190,11 @@ export function PokerDiceGame({
     [0, 1, 2, 3, 4].map((i) => ({ id: i, face: ALL_FACE_KEYS[i % 6], held: false })),
   );
 
-  // Regla oficial estricta: símbolo distinto al comodín fijado en esta ronda
   const [committedTurnFace, setCommittedTurnFace] = useState<DiceFaceKey | null>(null);
   const [lockedHoldIds, setLockedHoldIds] = useState<number[]>([]);
   const [bankedDiceCount, setBankedDiceCount] = useState<number>(0);
+  /** Pausa obligatoria al terminar la 3ª tirada (o cierre de turno de CPU) para ver los dados con calma hasta pulsar Continuar. */
+  const [pendingResolution, setPendingResolution] = useState<PendingTurnResolution | null>(null);
   const [cpuActionText, setCpuActionText] = useState<string | null>(null);
   const [recordInStats, setRecordInStats] = useState<boolean>(true);
   const [soundOn, setSoundOn] = useState<boolean>(true);
@@ -219,14 +206,12 @@ export function PokerDiceGame({
     [currentSeat, scoresMatrix],
   );
 
-  // Símbolo no-comodín actualmente seleccionado entre los dados apartados (`held`)
   const currentlyHeldNonWildFace: DiceFaceKey | null = useMemo(() => {
     if (committedTurnFace) return committedTurnFace;
     const found = dice.find((d) => d.held && d.face !== 'ace');
     return found ? found.face : null;
   }, [committedTurnFace, dice]);
 
-  // Guardar automáticamente el progreso cada vez que cambia el estado de la partida activa
   useEffect(() => {
     if (phase !== 'playing' || !seats.length) return;
     const curName = seats[turnIdx]?.name ?? '';
@@ -244,6 +229,7 @@ export function PokerDiceGame({
         committedTurnFace,
         lockedHoldIds,
         bankedDiceCount,
+        pendingResolution,
         recordInStats,
         soundOn,
       },
@@ -259,6 +245,7 @@ export function PokerDiceGame({
     committedTurnFace,
     lockedHoldIds,
     bankedDiceCount,
+    pendingResolution,
     recordInStats,
     soundOn,
   ]);
@@ -287,6 +274,7 @@ export function PokerDiceGame({
     setBankedDiceCount(0);
     setCommittedTurnFace(null);
     setLockedHoldIds([]);
+    setPendingResolution(null);
     setCpuActionText(null);
     setDice([0, 1, 2, 3, 4].map((i) => ({ id: i, face: ALL_FACE_KEYS[i % 6], held: false })));
   }
@@ -318,6 +306,7 @@ export function PokerDiceGame({
     setCommittedTurnFace(st.committedTurnFace ?? null);
     setLockedHoldIds(st.lockedHoldIds ?? []);
     setBankedDiceCount(st.bankedDiceCount ?? 0);
+    setPendingResolution(st.pendingResolution ?? null);
     setRecordInStats(st.recordInStats);
     setSoundOn(st.soundOn);
     setSavedToStatsDone(false);
@@ -382,9 +371,7 @@ export function PokerDiceGame({
     };
     setScoresMatrix(nextMatrix);
 
-    if (!currentSeat.isCpu) {
-      toast.success(`${currentSeat.name}: ${totalDiceForFace} en ${spec.shortName} (+${pts} pts)`);
-    }
+    toast.success(`${currentSeat.name}: ${totalDiceForFace} en ${spec.shortName} (+${pts} pts)`);
 
     if (turnIdx + 1 < seats.length) {
       setTurnIdx(turnIdx + 1);
@@ -399,9 +386,8 @@ export function PokerDiceGame({
   }
 
   function rollHumanOrCpuDice(explicitHoldIds?: Set<number>, explicitCommit?: DiceFaceKey | null) {
-    if (rolling || rollsUsed >= 3) return;
+    if (rolling || rollsUsed >= 3 || pendingResolution) return;
 
-    // Al lanzar la 2ª o 3ª tirada, si el jugador tenía apartado un símbolo no-comodín (ej. J), queda BLOQUEADO para toda esta ronda!
     let nextCommit = explicitCommit !== undefined ? explicitCommit : committedTurnFace;
     const nextLockedIds = new Set<number>(lockedHoldIds);
 
@@ -414,7 +400,6 @@ export function PokerDiceGame({
       if (!nextCommit && nonWildHeld) {
         nextCommit = nonWildHeld.face;
       }
-      // Bloquear los dados ya apartados del símbolo comprometido (y sus comodines apartados) para que no pueda quitarse la J en la siguiente tirada
       if (nextCommit) {
         for (const hd of heldDice) {
           if (hd.face === nextCommit || hd.face === 'ace') {
@@ -444,27 +429,26 @@ export function PokerDiceGame({
       setRollsUsed(nextRollNumber);
       setRolling(false);
 
-      // AUTO-SUMA DIRECTA AL TERMINAR LA 3ª TIRADA DE UN HUMANO SI YA TENÍA SÍMBOLO COMPROMETIDO (O SOLO LE QUEDA 1 CASILLA LIBRE)!
+      // En la 3ª tirada de un HUMANO: NO desaparece sola! Si la figura ya está decidida (o solo queda 1 libre),
+      // dejamos los dados en pantalla y mostramos el botón de confirmar y continuar para que se vea todo con calma.
       if (currentSeat && !currentSeat.isCpu && nextRollNumber === 3) {
         const freeFaces = ALL_FACE_KEYS.filter((f) => !currentUsedSet.has(f));
         const autoFace = nextCommit ?? (freeFaces.length === 1 ? freeFaces[0] : null);
         if (autoFace) {
-          // Pequeña pausa visual de 650ms para que el jugador vea el resultado del 3er lanzamiento antes de sumar solo!
-          setTimeout(() => {
-            const totalForAuto = bankedDiceCount + countMatchingInDice(updatedDice, autoFace);
-            commitCategoryScore(autoFace, totalForAuto);
-          }, 700);
+          setPendingResolution({
+            face: autoFace,
+            totalCount: bankedDiceCount + countMatchingInDice(updatedDice, autoFace),
+          });
         }
       }
-    }, 360);
+    }, 450);
   }
 
   function toggleHoldDie(dieId: number) {
-    if (!currentSeat || currentSeat.isCpu || rollsUsed === 0 || rollsUsed >= 3 || rolling) return;
+    if (!currentSeat || currentSeat.isCpu || rollsUsed === 0 || rollsUsed >= 3 || rolling || pendingResolution) return;
     const targetDie = dice.find((d) => d.id === dieId);
     if (!targetDie) return;
 
-    // 1) Si intenta desmarcar un dado que ya quedó fijado en una tirada previa (ej. cogió una J o comodín con J en la tirada 1), no se puede quitar!
     if (targetDie.held && lockedHoldIds.includes(dieId)) {
       toast.message(
         `Ya fijaste ${committedTurnFace ? DICE_FACE_BY_KEY[committedTurnFace].shortName : 'este dado'} en la tirada anterior y no puede quitarse en esta ronda.`,
@@ -472,13 +456,11 @@ export function PokerDiceGame({
       return;
     }
 
-    // 2) Si intenta apartar un dado NO comodín que YA jugó en una ronda anterior -> prohibido!
     if (!targetDie.held && targetDie.face !== 'ace' && currentUsedSet.has(targetDie.face)) {
       toast.message(`Ya jugaste ${DICE_FACE_BY_KEY[targetDie.face].shortName} en una ronda anterior.`);
       return;
     }
 
-    // 3) Si ya tiene otro símbolo NO comodín cogido (en tirada previa o marcado ahora mismo), no puede mezclar dos símbolos distintos!
     if (!targetDie.held && targetDie.face !== 'ace') {
       const activeNonWild = committedTurnFace ?? dice.find((d) => d.held && d.face !== 'ace')?.face ?? null;
       if (activeNonWild && activeNonWild !== targetDie.face) {
@@ -496,7 +478,7 @@ export function PokerDiceGame({
   }
 
   function handleBankHotDicePleno(chosenFace: DiceFaceKey) {
-    if (rolling || rollsUsed === 0 || rollsUsed >= 3) return;
+    if (rolling || rollsUsed === 0 || rollsUsed >= 3 || pendingResolution) return;
     haptic(25);
     playSoftDiceOrCardSound(soundOn, 'dice');
     setCommittedTurnFace(chosenFace);
@@ -513,18 +495,19 @@ export function PokerDiceGame({
       setRollsUsed(nextRollNum);
       setRolling(false);
 
-      // Si el pleno fue en la 2ª tirada, este nuevo lanzamiento es la 3ª y última tirada -> suma automáticamente tras ver los dados!
-      if (currentSeat && !currentSeat.isCpu && nextRollNum === 3) {
-        setTimeout(() => {
-          commitCategoryScore(chosenFace, nextBank + countMatchingInDice(freshDice, chosenFace));
-        }, 750);
+      // Si este nuevo lanzamiento es la 3ª tirada, también espera a pulsar Continuar!
+      if (nextRollNum === 3) {
+        setPendingResolution({
+          face: chosenFace,
+          totalCount: nextBank + countMatchingInDice(freshDice, chosenFace),
+        });
       }
-    }, 380);
+    }, 460);
   }
 
-  // --- Turno automático de la CPU con probabilidades 100 % reales (1/6 por cara) ---
+  // --- Turno de la CPU: en su 3ª tirada (o cuando se planta) SE DETIENE y espera a que el usuario pulse «Continuar» ---
   useEffect(() => {
-    if (phase !== 'playing' || !currentSeat?.isCpu || rolling) return;
+    if (phase !== 'playing' || !currentSeat?.isCpu || rolling || pendingResolution) return;
     const lvl = currentSeat.cpuLevel ?? 'expert';
     const lockedSet = new Set<number>(lockedHoldIds);
 
@@ -535,13 +518,11 @@ export function PokerDiceGame({
         return;
       }
 
-      // Comprobar pleno real (5 de 5 iguales, ~0.4% en primera tirada)
       const plenoHits = detectHotDicePlenoFaces(dice, currentUsedSet, committedTurnFace);
       if (plenoHits.length > 0 && rollsUsed < 3) {
-        const chosenPleno = committedTurnFace ?? [...plenoHits].sort(
-          (a, b) => DICE_FACE_BY_KEY[b].multiplier - DICE_FACE_BY_KEY[a].multiplier,
-        )[0];
-        // En la vida real, si sacas 5 Ases puros (30 pts) o 5 Reyes con 2-3 comodines, a veces te plantas o arriesgas; si ya va a esa figura, tira el pleno
+        const chosenPleno =
+          committedTurnFace ??
+          [...plenoHits].sort((a, b) => DICE_FACE_BY_KEY[b].multiplier - DICE_FACE_BY_KEY[a].multiplier)[0];
         setCpuActionText(`🔥 ¡${currentSeat.name} logra pleno de 5 en ${DICE_FACE_BY_KEY[chosenPleno].shortName} y vuelve a tirar!`);
         handleBankHotDicePleno(chosenPleno);
         return;
@@ -554,8 +535,10 @@ export function PokerDiceGame({
             plan.nextCommittedFace ??
             chooseCpuCategoryWhenUncommitted(dice, currentUsedSet, bankedDiceCount, lvl).face;
           const tot = bankedDiceCount + countMatchingInDice(dice, finalFace);
-          setCpuActionText(`${currentSeat.name} se planta con ${tot} en ${DICE_FACE_BY_KEY[finalFace].shortName}`);
-          commitCategoryScore(finalFace, tot);
+          setCpuActionText(
+            `${currentSeat.name} se planta con ${tot} en ${DICE_FACE_BY_KEY[finalFace].shortName}. Pulsa Continuar.`,
+          );
+          setPendingResolution({ face: finalFace, totalCount: tot });
           return;
         }
 
@@ -576,21 +559,25 @@ export function PokerDiceGame({
         return;
       }
 
-      // Fin de las 3 tiradas de la CPU: si ya tenía símbolo comprometido, anota ese sí o sí!
+      // 3ª tirada de la CPU completada: NO avanza sola, guarda pendingResolution y espera al toque en «Continuar»!
       if (committedTurnFace) {
         const tot = bankedDiceCount + countMatchingInDice(dice, committedTurnFace);
-        setCpuActionText(`${currentSeat.name} suma ${tot} en ${DICE_FACE_BY_KEY[committedTurnFace].shortName}`);
-        commitCategoryScore(committedTurnFace, tot);
+        setCpuActionText(
+          `3ª tirada de ${currentSeat.name}: ${tot} en ${DICE_FACE_BY_KEY[committedTurnFace].shortName}.`,
+        );
+        setPendingResolution({ face: committedTurnFace, totalCount: tot });
       } else {
         const pick = chooseCpuCategoryWhenUncommitted(dice, currentUsedSet, bankedDiceCount, lvl);
-        setCpuActionText(`${currentSeat.name} elige ${DICE_FACE_BY_KEY[pick.face].shortName} (${pick.totalCount})`);
-        commitCategoryScore(pick.face, pick.totalCount);
+        setCpuActionText(
+          `3ª tirada de ${currentSeat.name}: elige ${DICE_FACE_BY_KEY[pick.face].shortName} (${pick.totalCount}).`,
+        );
+        setPendingResolution({ face: pick.face, totalCount: pick.totalCount });
       }
-    }, 700);
+    }, 820);
 
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, currentSeat?.id, rollsUsed, rolling, dice, committedTurnFace, bankedDiceCount]);
+  }, [phase, currentSeat?.id, rollsUsed, rolling, dice, committedTurnFace, bankedDiceCount, pendingResolution]);
 
   if (phase === 'setup') {
     const latestSaved = hasSaved ? loadArcadeSession<PokerDiceSessionState>('poker_dice')?.summary ?? null : null;
@@ -617,13 +604,11 @@ export function PokerDiceGame({
             </p>
             <p>
               • <b>Símbolo comprometido:</b> En cuanto apartas un símbolo distinto al comodín y lanzas la siguiente
-              tirada, <b>ese símbolo queda fijado para toda la ronda</b> (no puedes quitártelo ni cambiar a otro) y se
-              sumará automáticamente al terminar. Solo te preguntará dónde anotar si terminas únicamente con comodines o
-              sin elegir nada.
+              tirada, <b>ese símbolo queda fijado para toda la ronda</b>. Al terminar la 3ª tirada (tuya o de la CPU)
+              los dados quedan en pantalla hasta que pulses <b>Continuar</b>.
             </p>
             <p>
-              • <b>Aviso visual:</b> Los símbolos que ya hayas jugado en rondas anteriores aparecen atenuados con{' '}
-              <b>🔒 Usado</b> al tirar los dados.
+              • <b>Aviso visual:</b> Los símbolos ya jugados en rondas previas muestran <b>🔒 Usado</b>.
             </p>
           </div>
         }
@@ -631,12 +616,15 @@ export function PokerDiceGame({
     );
   }
 
-  // Determinar si el humano puede/necesita elegir casilla manualmente o si ya tiene símbolo decidido
   const activeTargetFace = currentlyHeldNonWildFace;
   const hotPlenoFaces =
-    rollsUsed > 0 && rollsUsed < 3 && !rolling
+    rollsUsed > 0 && rollsUsed < 3 && !rolling && !pendingResolution
       ? detectHotDicePlenoFaces(dice, currentUsedSet, activeTargetFace)
       : [];
+
+  const canClickFeltToStartRoll = Boolean(
+    currentSeat && !currentSeat.isCpu && rollsUsed === 0 && !rolling && !pendingResolution,
+  );
 
   return (
     <div className="space-y-4">
@@ -669,7 +657,7 @@ export function PokerDiceGame({
 
       {phase === 'playing' && currentSeat && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* IZQUIERDA: Tapete 3D */}
+          {/* IZQUIERDA: Tapete con Dados Cúbicos 3D */}
           <div className="card flex flex-col justify-between space-y-3.5 p-4 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
@@ -718,21 +706,36 @@ export function PokerDiceGame({
               </div>
             )}
 
-            {/* Tapete verde de fieltro con dados en 3D */}
+            {/* Tapete verde de fieltro (pulsable directamente cuando toca hacer la 1ª tirada!) */}
             <div
-              className="relative flex min-h-[184px] flex-col items-center justify-center rounded-3xl border-2 border-emerald-500/30 p-4 shadow-inner"
+              role={canClickFeltToStartRoll ? 'button' : undefined}
+              tabIndex={canClickFeltToStartRoll ? 0 : undefined}
+              onClick={() => {
+                if (canClickFeltToStartRoll) rollHumanOrCpuDice();
+              }}
+              onKeyDown={(e) => {
+                if (canClickFeltToStartRoll && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  rollHumanOrCpuDice();
+                }
+              }}
+              className={cn(
+                'relative flex min-h-[196px] flex-col items-center justify-center rounded-3xl border-2 border-emerald-500/30 p-4 shadow-inner transition-all',
+                canClickFeltToStartRoll &&
+                  'cursor-pointer hover:border-emerald-400/70 hover:shadow-[0_0_28px_-6px_rgba(16,185,129,0.45)] active:scale-[0.99]',
+              )}
               style={{
                 background:
-                  'radial-gradient(circle at 50% 42%, rgba(16, 185, 129, 0.24), rgba(6, 24, 18, 0.92) 82%)',
+                  'radial-gradient(circle at 50% 42%, rgba(16, 185, 129, 0.25), rgba(6, 24, 18, 0.94) 82%)',
               }}
             >
               {rollsUsed === 0 && !rolling ? (
-                <div className="space-y-2 text-center">
-                  <Dices className="mx-auto size-12 text-emerald-400" />
-                  <p className="text-sm font-bold text-zinc-100">
+                <div className="space-y-2.5 text-center select-none">
+                  <Dices className="mx-auto size-13 text-emerald-400 transition-transform group-hover:scale-110" />
+                  <p className="text-sm font-extrabold text-zinc-100">
                     {currentSeat.isCpu
                       ? `${currentSeat.name} agita el cubilete…`
-                      : 'Pulsa «Tirar los 5 dados» para empezar tu ronda'}
+                      : 'Toca aquí o pulsa «Tirar los 5 dados» para empezar tu ronda'}
                   </p>
                 </div>
               ) : (
@@ -746,26 +749,36 @@ export function PokerDiceGame({
                         d.face !== 'ace' &&
                         Boolean(activeTargetFace && activeTargetFace !== d.face);
 
+                      // En la vista de confirmación final (pendingResolution), resaltamos los dados que suman para la figura anotada!
+                      const countsForPending =
+                        pendingResolution &&
+                        (pendingResolution.face === 'ace'
+                          ? d.face === 'ace'
+                          : d.face === pendingResolution.face || d.face === 'ace');
+
                       return (
                         <button
                           key={d.id}
                           type="button"
-                          disabled={currentSeat.isCpu || rolling || rollsUsed === 0}
-                          onClick={() => toggleHoldDie(d.id)}
+                          disabled={currentSeat.isCpu || rolling || rollsUsed === 0 || rollsUsed >= 3 || Boolean(pendingResolution)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleHoldDie(d.id);
+                          }}
                           className="group flex flex-col items-center focus:outline-none"
                         >
                           <Die3DPoker
                             face={d.face}
-                            held={d.held}
+                            held={Boolean(countsForPending || d.held)}
                             rolling={isRollingThis}
-                            alreadyUsedInPrevRound={alreadyUsedPrev}
-                            lockedOutThisTurn={incompatibleNow}
+                            alreadyUsedInPrevRound={!countsForPending && alreadyUsedPrev}
+                            lockedOutThisTurn={!countsForPending && incompatibleNow}
                             delayIdx={idx}
                           />
-                          {rollsUsed > 0 && rollsUsed < 3 && (
+                          {rollsUsed > 0 && rollsUsed < 3 && !pendingResolution && (
                             <span
                               className={cn(
-                                'mt-2 inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[9px] font-extrabold tracking-wider uppercase',
+                                'mt-1.5 inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[9px] font-extrabold tracking-wider uppercase',
                                 isLockedHold
                                   ? 'bg-amber-500 text-zinc-950'
                                   : d.held
@@ -788,12 +801,22 @@ export function PokerDiceGame({
                               )}
                             </span>
                           )}
+                          {pendingResolution && (
+                            <span
+                              className={cn(
+                                'mt-1.5 rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase',
+                                countsForPending ? 'bg-emerald-500 text-zinc-950' : 'bg-white/10 text-zinc-400',
+                              )}
+                            >
+                              {countsForPending ? '+1 Suma' : 'No suma'}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
                   </div>
 
-                  {!currentSeat.isCpu && rollsUsed > 0 && rollsUsed < 3 && !rolling && (
+                  {!currentSeat.isCpu && rollsUsed > 0 && rollsUsed < 3 && !rolling && !pendingResolution && (
                     <p className="mt-3 text-center text-[11px] text-emerald-100/80">
                       {committedTurnFace
                         ? `Vas fijo a ${DICE_FACE_BY_KEY[committedTurnFace].shortName}: puedes apartar nuevos ${DICE_FACE_BY_KEY[committedTurnFace].shortName} o Puntos Rojos comodín.`
@@ -835,15 +858,34 @@ export function PokerDiceGame({
               )}
             </AnimatePresence>
 
-            {/* Botones de acción del jugador humano o estado CPU */}
-            {currentSeat.isCpu ? (
+            {/* PAUSA DE CONFIRMACIÓN TRAS LA 3ª TIRADA (HUMANO Y CPU): espera siempre al clic del jugador */}
+            {pendingResolution ? (
+              <div className="space-y-2.5 rounded-2xl border-2 border-emerald-400/70 bg-emerald-500/15 p-3.5 shadow-lg">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-extrabold text-emerald-100">
+                    {currentSeat.isCpu ? `🤖 Jugada final de ${currentSeat.name}:` : `🎲 Tu resultado final de la ronda:`}
+                  </span>
+                  <span className="rounded-lg bg-emerald-500/25 px-2.5 py-0.5 font-mono font-black text-emerald-200">
+                    {pendingResolution.totalCount} en {DICE_FACE_BY_KEY[pendingResolution.face].shortName} (+
+                    {pendingResolution.totalCount * DICE_FACE_BY_KEY[pendingResolution.face].multiplier} pts)
+                  </span>
+                </div>
+                <Button
+                  className="h-12 w-full bg-emerald-600 text-base font-extrabold text-white shadow-md hover:bg-emerald-500"
+                  onClick={() => commitCategoryScore(pendingResolution.face, pendingResolution.totalCount)}
+                >
+                  <Check className="size-5" /> Anotar +{pendingResolution.totalCount * DICE_FACE_BY_KEY[pendingResolution.face].multiplier} pts y continuar
+                  <ArrowRight className="size-4" />
+                </Button>
+              </div>
+            ) : currentSeat.isCpu ? (
               <div className="flex h-12 items-center justify-center gap-2 rounded-2xl border border-cyan-500/35 bg-cyan-500/10 px-4 text-xs font-bold text-cyan-200">
                 <Bot className="size-4 animate-bounce text-cyan-400" />
                 <span>{cpuActionText || `${currentSeat.name} evalúa los dados…`}</span>
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
-                {rollsUsed < 3 && (
+                {rollsUsed < 3 ? (
                   <Button
                     className="h-12 flex-1 text-sm sm:text-base"
                     disabled={rolling || (rollsUsed > 0 && dice.every((d) => d.held))}
@@ -856,9 +898,12 @@ export function PokerDiceGame({
                         ? '5 dados apartados'
                         : `Volver a tirar no apartados (${rollsUsed + 1}ª tirada)`}
                   </Button>
+                ) : (
+                  <div className="w-full rounded-2xl border border-amber-400/50 bg-amber-500/15 px-3.5 py-3 text-center text-xs font-extrabold text-amber-200">
+                    3ª tirada completada · Toca a la derecha la figura libre donde quieras anotar tus dados →
+                  </div>
                 )}
 
-                {/* Plantarse y sumar directamente en 1 toque cuando ya hay un símbolo elegido antes de la 3ª tirada! */}
                 {rollsUsed > 0 && rollsUsed < 3 && activeTargetFace && !rolling && (
                   <Button
                     variant="secondary"
@@ -875,18 +920,20 @@ export function PokerDiceGame({
             )}
           </div>
 
-          {/* DERECHA: Panel de Figuras (solo pide elegir si NO hay símbolo comprometido, ej. solo comodines o sin selección!) */}
+          {/* DERECHA: Panel de Figuras */}
           <div className="card space-y-2.5 p-4 lg:col-span-5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-extrabold tracking-wider text-zinc-200 uppercase">
-                {committedTurnFace
-                  ? `Figura fijada: ${DICE_FACE_BY_KEY[committedTurnFace].shortName}`
-                  : rollsUsed === 3
-                    ? '¿En qué figura libre quieres sumar?'
-                    : 'Tus 6 figuras de la partida'}
+                {pendingResolution
+                  ? `Figura a sumar: ${DICE_FACE_BY_KEY[pendingResolution.face].shortName}`
+                  : committedTurnFace
+                    ? `Figura fijada: ${DICE_FACE_BY_KEY[committedTurnFace].shortName}`
+                    : rollsUsed === 3
+                      ? '¿En qué figura libre quieres sumar?'
+                      : 'Tus 6 figuras de la partida'}
               </p>
               <span className="text-[11px] text-zinc-400">
-                {committedTurnFace ? 'Suma automática al acabar' : 'Toca para plantarte / anotar'}
+                {pendingResolution ? 'Pulsa Continuar' : committedTurnFace ? 'Bloqueada en esta ronda' : 'Toca para anotar'}
               </span>
             </div>
 
@@ -898,26 +945,37 @@ export function PokerDiceGame({
                 const heldOther = Boolean(!committedTurnFace && activeTargetFace && activeTargetFace !== spec.key);
                 const liveCount = rollsUsed === 0 ? 0 : bankedDiceCount + countMatchingInDice(dice, spec.key);
                 const livePts = liveCount * spec.multiplier;
+                const isPendingTarget = pendingResolution?.face === spec.key;
                 const canClick =
-                  !currentSeat.isCpu && rollsUsed > 0 && !rolling && !isUsed && !lockedOther && !heldOther;
+                  !currentSeat.isCpu &&
+                  rollsUsed > 0 &&
+                  !rolling &&
+                  !isUsed &&
+                  (!pendingResolution ? !lockedOther && !heldOther : isPendingTarget);
 
                 return (
                   <button
                     key={spec.key}
                     type="button"
                     disabled={!canClick}
-                    onClick={() => commitCategoryScore(spec.key)}
+                    onClick={() =>
+                      isPendingTarget && pendingResolution
+                        ? commitCategoryScore(pendingResolution.face, pendingResolution.totalCount)
+                        : commitCategoryScore(spec.key)
+                    }
                     className={cn(
                       'flex items-center justify-between gap-2.5 rounded-2xl border px-3 py-2 text-left transition-all',
                       isUsed
                         ? 'border-line/40 bg-surface-2/20 opacity-50'
-                        : committedTurnFace === spec.key
-                          ? 'border-2 border-amber-400 bg-amber-500/15 shadow-md'
-                          : canClick
-                            ? liveCount > 0
-                              ? 'border-violet-500/50 bg-violet-500/12 hover:bg-violet-500/22'
-                              : 'border-line bg-surface-2/50 hover:border-line-strong'
-                            : 'border-line/50 bg-surface-2/25 opacity-45',
+                        : isPendingTarget
+                          ? 'border-2 border-emerald-400 bg-emerald-500/20 shadow-md'
+                          : committedTurnFace === spec.key
+                            ? 'border-2 border-amber-400 bg-amber-500/15 shadow-md'
+                            : canClick
+                              ? liveCount > 0
+                                ? 'border-violet-500/50 bg-violet-500/12 hover:bg-violet-500/22'
+                                : 'border-line bg-surface-2/50 hover:border-line-strong'
+                              : 'border-line/50 bg-surface-2/25 opacity-45',
                     )}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
