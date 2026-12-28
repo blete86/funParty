@@ -13,6 +13,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Star,
+  Trash2,
   Users,
   Wand2,
   X,
@@ -29,6 +30,7 @@ import { ImagesDialog } from '../components/ImagesDialog';
 import { ResilientGameImg } from '../components/ResilientGameImg';
 import { RulebookPdfDialog } from '../components/RulebookPdfDialog';
 import { SpecialCardsSection } from '../components/SpecialCardsSection';
+import { useConfirm } from '../components/ui/Confirm';
 import { Dialog } from '../components/ui/Dialog';
 import { keys, useGame, useInvalidate } from '../hooks/queries';
 import { useAiAvailability, useAiRunning, useDeviceAiGeneration, type AiUpdateScope } from '../hooks/useAi';
@@ -190,6 +192,7 @@ export default function GameDetail() {
   const isWide = layoutMode !== 'mobile';
   const isWideShell = useIsWideShell();
   const [viewOnly] = useViewOnlyMode();
+  const confirm = useConfirm();
 
   const [editing, setEditing] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -214,6 +217,21 @@ export default function GameDetail() {
   if (error || !game) return <p className="mt-10 text-center text-zinc-400">Juego no encontrado.</p>;
 
   const accent = ensureVibrantGameColor(game.color, game.name);
+
+  async function handleRemoveGame() {
+    if (!game || viewOnly) return;
+    const ok = await confirm({
+      title: `¿Eliminar «${game.name}»?`,
+      description: 'Se borrará de tu ludoteca (las partidas ya jugadas se conservan y puedes recuperarlo desde Ajustes › Deshacer cambios).',
+      confirmLabel: 'Eliminar juego',
+      danger: true,
+    });
+    if (!ok) return;
+    await api.games.remove(game.id);
+    await invalidate(keys.games);
+    toast.success(`«${game.name}» eliminado`);
+    navigate('/juegos');
+  }
 
   async function toggleHidden() {
     if (!game) return;
@@ -431,14 +449,26 @@ export default function GameDetail() {
           </button>
 
           {!viewOnly && (
-            <button
-              type="button"
-              aria-label={game.hidden ? 'Mostrar juego' : 'Ocultar juego'}
-              onClick={toggleHidden}
-              className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
-            >
-              {game.hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
-            </button>
+            <>
+              <button
+                type="button"
+                aria-label={game.hidden ? 'Mostrar juego' : 'Ocultar juego'}
+                title={game.hidden ? 'Mostrar juego' : 'Ocultar juego sin borrarlo'}
+                onClick={toggleHidden}
+                className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
+              >
+                {game.hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+              </button>
+              <button
+                type="button"
+                aria-label="Eliminar juego"
+                title="Eliminar juego del catálogo"
+                onClick={() => void handleRemoveGame()}
+                className="flex size-12 items-center justify-center rounded-2xl border border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+              >
+                <Trash2 className="size-4" />
+              </button>
+            </>
           )}
         </div>
 

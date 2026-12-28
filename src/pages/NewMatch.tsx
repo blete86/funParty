@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowLeftRight, ArrowUp, Check, ChevronDown, ChevronUp, Play, Star, UserPlus, X } from 'lucide-react';
 import { useDisplayPrefs } from '../lib/displayPrefs';
+import { useViewOnlyMode } from '../lib/editLock';
 import { haptic } from '../lib/sound';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -84,6 +85,7 @@ export default function NewMatch() {
   const [swapPick, setSwapPick] = useState<string | null>(null);
   const [seatSwapId, setSeatSwapId] = useState<string | null>(null);
   const { layoutMode } = useDisplayPrefs();
+  const [viewOnly] = useViewOnlyMode();
   const isWide = layoutMode !== 'mobile';
   const [starting, setStarting] = useState(false);
   const [showAllGames, setShowAllGames] = useState(false);

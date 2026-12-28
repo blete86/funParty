@@ -155,7 +155,6 @@ export function ArcadeMatchSetupCard({
   const [recordInStats, setRecordInStats] = useState<boolean>(true);
   const [soundOn, setSoundOn] = useState<boolean>(true);
 
-  const [viewOnly] = useViewOnlyMode();
   const [rulesOpen, setRulesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'options' | 'rules' | 'cards'>('options');

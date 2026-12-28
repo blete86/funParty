@@ -121,6 +121,15 @@ export async function createLocalApi(): Promise<Api & { backup: Backup; repo: Lo
             repo.delete('games', p.gameId);
           } else {
             repo.put('games', p.prevGame);
+            try {
+              const rawDel = repo.getSetting('__deleted_seed_game_ids_v1');
+              if (rawDel) {
+                const list = (JSON.parse(rawDel) as string[]).filter((x) => x !== p.gameId);
+                repo.setSetting('__deleted_seed_game_ids_v1', JSON.stringify(list), { silent: true });
+              }
+            } catch {
+              // ignore
+            }
           }
           await repo.flush();
           break;

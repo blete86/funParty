@@ -67,14 +67,47 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
   return {
     seedIfEmpty() {
       const epochIso = '2025-01-01T00:00:00.000Z';
+      const parseDeletedSeeds = (): Set<string> => {
+        const out = new Set<string>();
+        try {
+          const raw = repo.getSetting('__deleted_seed_game_ids_v1');
+          if (raw) {
+            const arr = JSON.parse(raw);
+            if (Array.isArray(arr)) arr.forEach((x) => out.add(String(x)));
+          }
+        } catch {
+          // ignore
+        }
+        try {
+          const rawTombs = repo.getSetting('__sync_tombstones_v1');
+          if (rawTombs) {
+            const once = typeof rawTombs === 'string' ? JSON.parse(rawTombs) : rawTombs;
+            const parsed = typeof once === 'string' ? JSON.parse(once) : once;
+            if (parsed?.games && typeof parsed.games === 'object') {
+              Object.keys(parsed.games).forEach((id) => out.add(id));
+            }
+          }
+        } catch {
+          // ignore
+        }
+        return out;
+      };
+
+      const deletedSeedIds = parseDeletedSeeds();
       const existingGames = repo.all<GameDoc>('games');
-      if (!existingGames.length) {
+      const alreadySeededOnce = repo.getSetting('__initial_seed_done_v1') === '1';
+
+      if (!existingGames.length && !alreadySeededOnce && deletedSeedIds.size === 0) {
         repo.transaction(() =>
           seedGames().forEach((g) =>
             repo.put('games', { ...g, updated_at: g.updated_at ?? epochIso }, { preserveTimestamp: true }),
           ),
         );
+        repo.setSetting('__initial_seed_done_v1', '1', { silent: true });
         return true;
+      }
+      if (!alreadySeededOnce) {
+        repo.setSetting('__initial_seed_done_v1', '1', { silent: true });
       }
       const migrationDone = repo.getSetting('__migrated_dados_matrix_v1');
       const existingCubilete = repo.get<GameDoc>('games', 'cubilete');
@@ -123,9 +156,10 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
         }
         repo.setSetting('__migrated_trick_bid_v50', '1', { silent: true });
       }
-      // Insertar juegos nuevos del catálogo oficial (ej. Jungo) si aún no existían en la base local, sin tocar los existentes
+      // Insertar juegos nuevos del catálogo oficial solo si NO fueron eliminados explícitamente por el usuario
       const currentByNorm = new Set(repo.all<GameDoc>('games').map((x) => norm(x.name)));
       for (const sg of seedGames()) {
+        if (deletedSeedIds.has(sg.id)) continue;
         if (!repo.get<GameDoc>('games', sg.id) && !currentByNorm.has(norm(sg.name))) {
           repo.put('games', { ...sg, updated_at: sg.updated_at ?? epochIso }, { preserveTimestamp: true });
         }
@@ -205,7 +239,18 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
       },
       remove(id: string) {
         const g = mustGame(id);
-        if (!g.is_custom) throw new HttpError(400, 'Los juegos del catálogo no se borran: puedes ocultarlos');
+        // Si es un juego del catálogo original, registramos su ID para que seedIfEmpty no lo vuelva a crear al recargar ni tras sincronizar
+        if (seedGames().some((s) => s.id === g.id)) {
+          try {
+            const raw = repo.getSetting('__deleted_seed_game_ids_v1');
+            const prev: string[] = raw ? (JSON.parse(raw) as string[]) : [];
+            if (!prev.includes(g.id)) {
+              repo.setSetting('__deleted_seed_game_ids_v1', JSON.stringify([...prev, g.id]));
+            }
+          } catch {
+            repo.setSetting('__deleted_seed_game_ids_v1', JSON.stringify([g.id]));
+          }
+        }
         repo.delete('games', g.id);
         return { ok: true as const };
       },

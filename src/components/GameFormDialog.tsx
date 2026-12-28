@@ -215,10 +215,11 @@ export function GameFormDialog({
 
   async function remove() {
     if (!game) return;
-    const ok = await confirm({ title: `¿Eliminar ${game.name}?`, description: 'Las partidas ya jugadas se conservan.', confirmLabel: 'Eliminar', danger: true });
+    const ok = await confirm({ title: `¿Eliminar ${game.name}?`, description: 'El juego desaparecerá de tu catálogo (las partidas ya jugadas se conservan y puedes revertirlo desde Ajustes › Deshacer cambios).', confirmLabel: 'Eliminar juego', danger: true });
     if (!ok) return;
     await api.games.remove(game.id);
     await invalidate(keys.games);
+    toast.success(`«${game.name}» eliminado del catálogo`);
     onClose();
     navigate('/juegos');
   }
@@ -468,7 +469,7 @@ export function GameFormDialog({
             Restablecer valores oficiales
           </Button>
         )}
-        {game?.is_custom && (
+        {game && (
           <Button variant="danger" className="w-full" onClick={remove}>
             <Trash2 className="size-4" /> Eliminar juego
           </Button>
