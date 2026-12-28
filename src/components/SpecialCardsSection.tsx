@@ -17,6 +17,7 @@ import {
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { keys, useInvalidate } from '../hooks/queries';
+import { useViewOnlyMode } from '../lib/editLock';
 import { api } from '../lib/api';
 import type { Game, SpecialCard, SpecialCardMotif, SpecialCardShape } from '../lib/types';
 import { alpha, cn, norm } from '../lib/utils';
@@ -276,6 +277,8 @@ export function SpecialCardsSection({
   editable?: boolean;
   compactInMatch?: boolean;
 }) {
+  const [viewOnly] = useViewOnlyMode();
+  editable = editable && !viewOnly;
   const cards = game.special_cards ?? [];
   const shape: SpecialCardShape = game.special_cards_shape === 'square' ? 'square' : 'rect';
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());

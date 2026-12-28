@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Cloud, Gamepad2, Home, Library, Loader2, Monitor, Moon, PlusCircle, RotateCw, Settings, Smartphone, Sun, Tablet, Timer } from 'lucide-react';
+import { BarChart3, Cloud, Eye, Gamepad2, Home, Library, Loader2, Monitor, Moon, PlusCircle, RotateCw, Settings, Smartphone, Sun, Tablet, Timer } from 'lucide-react';
 import { motion } from 'motion/react';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { getCloudSyncStatus, onCloudSyncStateChange, runEncryptedCloudSync } from '../lib/cloudSync';
 import { applyLayoutModeOrientation, useDisplayPrefs, type LayoutMode } from '../lib/displayPrefs';
+import { useViewOnlyMode } from '../lib/editLock';
 import { saveAppearance, useAppearance } from '../lib/themes';
 import { useTvRemoteNavigation } from '../lib/tvRemote';
 import { cn } from '../lib/utils';
@@ -139,9 +140,27 @@ export function LayoutModeButton({ compact = false }: { compact?: boolean }) {
 }
 
 /** Trío de controles rápidos globales (Sincronización Nube + Modo Claro/Oscuro + Móvil/Tablet/TV). */
+export function ViewOnlyIndicatorBadge() {
+  const [viewOnly] = useViewOnlyMode();
+  const navigate = useNavigate();
+  if (!viewOnly) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => navigate('/ajustes')}
+      title="Modo Visualización activo (edición bloqueada). Toca para ir a Ajustes y activar Modo Edición."
+      className="inline-flex h-9 items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/15 px-2.5 text-[11px] font-extrabold text-amber-200 transition-colors hover:bg-amber-500/25"
+    >
+      <Eye className="size-3.5 text-amber-300" />
+      <span className="hidden sm:inline">Visualización</span>
+    </button>
+  );
+}
+
 export function GlobalQuickControls({ compactLayout = false }: { compactLayout?: boolean }) {
   return (
     <div className="flex shrink-0 items-center gap-1.5">
+      <ViewOnlyIndicatorBadge />
       <CloudSyncButton compact />
       <QuickSchemeButton compact />
       <LayoutModeButton compact={compactLayout} />
@@ -260,6 +279,7 @@ export function AppShell() {
                 </nav>
 
                 <div className="flex shrink-0 items-center gap-1.5">
+                  <ViewOnlyIndicatorBadge />
                   <CloudSyncButton compact />
                   <QuickSchemeButton compact />
                   <LayoutModeButton />
@@ -312,6 +332,7 @@ export function AppShell() {
               </nav>
 
               <div className="flex shrink-0 flex-col items-center gap-1.5">
+                <ViewOnlyIndicatorBadge />
                 <span className="font-mono text-[10px] font-bold text-zinc-500">v{APP_VERSION}</span>
                 <div className="flex items-center justify-center gap-1.5">
                   <CloudSyncButton compact />

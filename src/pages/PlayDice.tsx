@@ -18,6 +18,7 @@ import {
   type ArcadeGameId,
   type SavedArcadeSessionSummary,
 } from '../lib/arcadeStore';
+import { useViewOnlyMode } from '../lib/editLock';
 import { alpha } from '../lib/utils';
 
 export default function PlayDicePage() {
@@ -32,6 +33,7 @@ export default function PlayDicePage() {
   const [savedSessions, setSavedSessions] = useState<SavedArcadeSessionSummary[]>(() =>
     listAllActiveArcadeSessions(),
   );
+  const [viewOnly] = useViewOnlyMode();
   const [editingCoverFor, setEditingCoverFor] = useState<ArcadeGameId | null>(null);
   const [viewingRulesFor, setViewingRulesFor] = useState<ArcadeGameId | null>(null);
   const [settingsFor, setSettingsFor] = useState<{ id: ArcadeGameId; tab: 'options' | 'rules' | 'cards' } | null>(null);
@@ -159,7 +161,7 @@ export default function PlayDicePage() {
             <h2 className="text-base font-extrabold text-zinc-50">Juegos del Salón</h2>
           </div>
           <span className="text-[11px] text-zinc-400">
-            📖 Reglas · ⚙️ Ajustes e imágenes de cartas · ✏️ Cambiar icono
+            {viewOnly ? '🔒 Modo Visualización activo (solo lectura y juego)' : '📖 Reglas · ⚙️ Ajustes e imágenes de cartas · ✏️ Cambiar icono'}
           </span>
         </div>
 
@@ -186,18 +188,20 @@ export default function PlayDicePage() {
                     >
                       <ArcadeGameHeroArt gameId={g.id} customSrc={customImg} />
                     </button>
-                    <button
-                      type="button"
-                      title={`Cambiar imagen o icono de ${g.title}`}
-                      aria-label={`Editar icono de ${g.title}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setEditingCoverFor(g.id);
-                      }}
-                      className="absolute -right-1.5 -bottom-1.5 z-20 flex size-7 items-center justify-center rounded-full border border-white/25 bg-zinc-900/90 text-zinc-200 shadow-md transition-transform hover:scale-110 hover:bg-violet-600 hover:text-white"
-                    >
-                      <Pencil className="size-3.5" />
-                    </button>
+                    {!viewOnly && (
+                      <button
+                        type="button"
+                        title={`Cambiar imagen o icono de ${g.title}`}
+                        aria-label={`Editar icono de ${g.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setEditingCoverFor(g.id);
+                        }}
+                        className="absolute -right-1.5 -bottom-1.5 z-20 flex size-7 items-center justify-center rounded-full border border-white/25 bg-zinc-900/90 text-zinc-200 shadow-md transition-transform hover:scale-110 hover:bg-violet-600 hover:text-white"
+                      >
+                        <Pencil className="size-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   <div className="min-w-0 flex-1">
@@ -217,7 +221,7 @@ export default function PlayDicePage() {
                 </div>
 
                 <div className="mt-4 space-y-2">
-                  <div className="grid grid-cols-2 gap-1.5">
+                  <div className={viewOnly ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
                     <button
                       type="button"
                       onClick={() => setViewingRulesFor(g.id)}
@@ -225,13 +229,15 @@ export default function PlayDicePage() {
                     >
                       <BookOpen className="size-3.5 text-violet-400" /> Reglas
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setSettingsFor({ id: g.id, tab: 'options' })}
-                      className="inline-flex h-8 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-2/75 text-xs font-bold text-zinc-200 hover:bg-surface-3"
-                    >
-                      <SlidersHorizontal className="size-3.5 text-amber-400" /> {g.isCardGame ? 'Ajustes / Cartas' : 'Ajustes'}
-                    </button>
+                    {!viewOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setSettingsFor({ id: g.id, tab: 'options' })}
+                        className="inline-flex h-8 items-center justify-center gap-1.5 rounded-xl border border-line bg-surface-2/75 text-xs font-bold text-zinc-200 hover:bg-surface-3"
+                      >
+                        <SlidersHorizontal className="size-3.5 text-amber-400" /> {g.isCardGame ? 'Ajustes / Cartas' : 'Ajustes'}
+                      </button>
+                    )}
                   </div>
 
                   <button
@@ -267,7 +273,7 @@ export default function PlayDicePage() {
         gameId={viewingRulesFor}
         open={viewingRulesFor !== null}
         onClose={() => setViewingRulesFor(null)}
-        onOpenSettings={(id) => setSettingsFor({ id, tab: 'options' })}
+        onOpenSettings={viewOnly ? undefined : (id) => setSettingsFor({ id, tab: 'options' })}
       />
 
       <ArcadeGameSettingsDialog

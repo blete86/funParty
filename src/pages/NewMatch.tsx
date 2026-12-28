@@ -349,13 +349,15 @@ export default function NewMatch() {
       </Step>
 
       <Step n={2} title="Jugadores" extra={game ? `(${game.min_players}–${game.max_players})` : undefined}>
-        <div className="grid grid-cols-2 gap-2">
-          <button onClick={addFavorites} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface text-sm font-semibold text-amber-200">
+        <div className={cn('grid gap-2', viewOnly ? 'grid-cols-1' : 'grid-cols-2')}>
+          <button type="button" onClick={addFavorites} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface text-sm font-semibold text-amber-200">
             <Star className="size-4 fill-amber-400 text-amber-400" /> Habituales
           </button>
-          <button onClick={() => setCreatingPlayer(true)} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface text-sm font-semibold">
-            <UserPlus className="size-4" /> Personalizar nuevo
-          </button>
+          {!viewOnly && (
+            <button type="button" onClick={() => setCreatingPlayer(true)} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface text-sm font-semibold">
+              <UserPlus className="size-4" /> Personalizar nuevo
+            </button>
+          )}
         </div>
 
         {seats.length > 0 && (
@@ -463,18 +465,20 @@ export default function NewMatch() {
           </div>
         )}
 
-        <form
-          className="mt-3 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void addByName();
-          }}
-        >
-          <input className="field h-11 flex-1" placeholder="Añadir jugador por nombre" value={newName} onChange={(e) => setNewName(e.target.value)} />
-          <button type="submit" disabled={!newName.trim()} className="h-11 rounded-xl border border-line px-3 text-sm text-zinc-300 disabled:opacity-40">
-            Añadir
-          </button>
-        </form>
+        {!viewOnly && (
+          <form
+            className="mt-3 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void addByName();
+            }}
+          >
+            <input className="field h-11 flex-1" placeholder="Añadir jugador por nombre" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <button type="submit" disabled={!newName.trim()} className="h-11 rounded-xl border border-line px-3 text-sm text-zinc-300 disabled:opacity-40">
+              Añadir
+            </button>
+          </form>
+        )}
       </Step>
 
       {game?.teams && count >= 4 && count % 2 === 0 && (

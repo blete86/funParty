@@ -2,6 +2,7 @@ import { Check, ExternalLink, FileText, Globe, Loader2, Pencil, Plus, Trash2, Up
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { keys, useInvalidate } from '../hooks/queries';
+import { useViewOnlyMode } from '../lib/editLock';
 import { api } from '../lib/api';
 import {
   combineExtractedPdfTexts,
@@ -43,11 +44,15 @@ export function RulebookPdfDialog({
   game,
   open,
   onClose,
+  readOnly = false,
 }: {
   game: Game;
   open: boolean;
   onClose: () => void;
+  readOnly?: boolean;
 }) {
+  const [globalViewOnly] = useViewOnlyMode();
+  const isReadOnly = readOnly || globalViewOnly;
   const [localPdfs, setLocalPdfs] = useState<StoredGamePdf[]>([]);
   const [selected, setSelected] = useState<ActiveSelection>(null);
   const [activeBlobUrl, setActiveBlobUrl] = useState<string | null>(null);
@@ -311,7 +316,7 @@ export function RulebookPdfDialog({
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          void handleFilesUpload(e.dataTransfer.files);
+          if (!isReadOnly) void handleFilesUpload(e.dataTransfer.files);
         }}
       >
         {/* Selector de documentos PDF cuando hay 1 o varios */}
@@ -406,17 +411,19 @@ export function RulebookPdfDialog({
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
                   <FileText className="size-4 shrink-0 text-violet-400" />
                   <span className="truncate font-bold text-zinc-100">{activeTitle}</span>
-                  <button
-                    type="button"
-                    title="Cambiar título de este PDF"
-                    onClick={() => {
-                      setRenameDraft(activeTitle);
-                      setRenamingId(activeId);
-                    }}
-                    className="rounded-md p-1 text-zinc-400 hover:bg-surface-3 hover:text-zinc-100"
-                  >
-                    <Pencil className="size-3.5" />
-                  </button>
+                  {!isReadOnly && (
+                    <button
+                      type="button"
+                      title="Cambiar título de este PDF"
+                      onClick={() => {
+                        setRenameDraft(activeTitle);
+                        setRenamingId(activeId);
+                      }}
+                      className="rounded-md p-1 text-zinc-400 hover:bg-surface-3 hover:text-zinc-100"
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -429,15 +436,17 @@ export function RulebookPdfDialog({
                 >
                   <ExternalLink className="size-3.5" /> Abrir completo
                 </a>
-                <button
-                  type="button"
-                  onClick={() =>
-                    activeLocal ? void handleRemoveLocalPdf(activeLocal) : activeUrlDoc && void handleRemoveUrlPdf(activeUrlDoc)
-                  }
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 text-xs text-rose-300 hover:bg-rose-500/20"
-                >
-                  <Trash2 className="size-3.5" /> Eliminar
-                </button>
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      activeLocal ? void handleRemoveLocalPdf(activeLocal) : activeUrlDoc && void handleRemoveUrlPdf(activeUrlDoc)
+                    }
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2 text-xs text-rose-300 hover:bg-rose-500/20"
+                  >
+                    <Trash2 className="size-3.5" /> Eliminar
+                  </button>
+                )}
               </div>
             </div>
 
@@ -467,7 +476,9 @@ export function RulebookPdfDialog({
           </p>
         )}
 
-        {/* Subir uno o varios archivos PDF locales (también con Drag & Drop) */}
+        {!isReadOnly && (
+          <>
+            {/* Subir uno o varios archivos PDF locales (también con Drag & Drop) */}
         <div
           className={cn(
             'space-y-2.5 rounded-2xl border-2 border-dashed p-3 transition-colors',
@@ -576,6 +587,8 @@ export function RulebookPdfDialog({
             </div>
           )}
         </div>
+          </>
+        )}
       </div>
     </Dialog>
   );

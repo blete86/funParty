@@ -10,6 +10,7 @@ import { api } from '../lib/api';
 import { fetchBggDetails, isWorkerOutdatedForBgg, searchBggGames, searchOpenWebGameImages, type BggGameDetails, type BggSearchHit } from '../lib/bgg';
 import { ResilientGameImg } from './ResilientGameImg';
 import { useDisplayPrefs } from '../lib/displayPrefs';
+import { useViewOnlyMode } from '../lib/editLock';
 import type { Game } from '../lib/types';
 import { alpha, cn, ensureVibrantGameColor, gameRule, norm } from '../lib/utils';
 import { GameFormDialog } from './GameFormDialog';
@@ -396,6 +397,7 @@ export function GamesManager() {
   const { data: games = [], isLoading } = useGames();
   const { data: matches = [] } = useMatches();
   const { layoutMode } = useDisplayPrefs();
+  const [viewOnly] = useViewOnlyMode();
   const { designSystem } = useAppearance();
   const isPrisma = designSystem === 'prisma';
   const isWide = layoutMode !== 'mobile';
@@ -489,9 +491,11 @@ export function GamesManager() {
             <SlidersHorizontal className="size-4" />
           </button>
         )}
-        <Button className={cn('h-12', isPrisma ? 'rounded-full px-5' : 'rounded-2xl')} onClick={() => setAdding(true)}>
-          <Plus className="size-4" /> Añadir
-        </Button>
+        {!viewOnly && (
+          <Button className={cn('h-12', isPrisma ? 'rounded-full px-5' : 'rounded-2xl')} onClick={() => setAdding(true)}>
+            <Plus className="size-4" /> Añadir
+          </Button>
+        )}
       </div>
 
       {(!isPrisma || filtersOpen || durationFilter !== 'all' || playersFilter !== 'all' || sortBy !== 'name') && (
@@ -536,7 +540,7 @@ export function GamesManager() {
       </div>
       )}
 
-      {(hiddenCount > 0 || showHidden) && (
+      {!viewOnly && (hiddenCount > 0 || showHidden) && (
         <button
           onClick={() => setShowHidden((v) => !v)}
           className={cn(
@@ -622,7 +626,7 @@ export function GamesManager() {
                   </div>
                 </button>
 
-                {g.hidden && (
+                {!viewOnly && g.hidden && (
                   <button
                     type="button"
                     onClick={() => void unhide(g)}

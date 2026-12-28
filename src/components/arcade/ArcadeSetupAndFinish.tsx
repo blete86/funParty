@@ -27,6 +27,7 @@ import {
   type SavedArcadeSessionSummary,
 } from '../../lib/arcadeStore';
 import { PLAYER_COLORS } from '../../lib/constants';
+import { useViewOnlyMode } from '../../lib/editLock';
 import { alpha, cn } from '../../lib/utils';
 import { ArcadeGameHeroArt } from '../ArcadeVisuals3D';
 import { PlayerAvatar } from '../PlayerAvatar';
@@ -142,6 +143,7 @@ export function ArcadeMatchSetupCard({
   onStartNew: (cfg: { seats: ArcadeSeat[]; recordInStats: boolean; soundOn: boolean }) => void;
 }) {
   const meta = ARCADE_GAMES.find((g) => g.id === gameId)!;
+  const [viewOnly] = useViewOnlyMode();
   const { data: savedPlayers = [] } = usePlayers();
 
   // Ningún jugador habitual marcado por defecto al entrar (tal como pidió el usuario)
@@ -153,6 +155,7 @@ export function ArcadeMatchSetupCard({
   const [recordInStats, setRecordInStats] = useState<boolean>(true);
   const [soundOn, setSoundOn] = useState<boolean>(true);
 
+  const [viewOnly] = useViewOnlyMode();
   const [rulesOpen, setRulesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'options' | 'rules' | 'cards'>('options');
@@ -243,16 +246,18 @@ export function ArcadeMatchSetupCard({
           >
             <BookOpen className="size-4 text-violet-400" /> Cómo se juega
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSettingsTab('options');
-              setSettingsOpen(true);
-            }}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
-          >
-            <SlidersHorizontal className="size-4 text-amber-400" /> Ajustes{meta.isCardGame ? ' y Cartas' : ''}
-          </button>
+          {!viewOnly && (
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTab('options');
+                setSettingsOpen(true);
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-bold text-zinc-200 hover:bg-surface-2"
+            >
+              <SlidersHorizontal className="size-4 text-amber-400" /> Ajustes{meta.isCardGame ? ' y Cartas' : ''}
+            </button>
+          )}
         </div>
       </div>
 
@@ -286,7 +291,7 @@ export function ArcadeMatchSetupCard({
             <p className="mt-1 text-xs leading-relaxed text-zinc-300">{meta.subtitle}</p>
           </div>
         </div>
-        {meta.isCardGame && (
+        {!viewOnly && meta.isCardGame && (
           <Button
             variant="secondary"
             size="sm"
@@ -465,10 +470,14 @@ export function ArcadeMatchSetupCard({
         gameId={gameId}
         open={rulesOpen}
         onClose={() => setRulesOpen(false)}
-        onOpenSettings={() => {
-          setSettingsTab('options');
-          setSettingsOpen(true);
-        }}
+        onOpenSettings={
+          viewOnly
+            ? undefined
+            : () => {
+                setSettingsTab('options');
+                setSettingsOpen(true);
+              }
+        }
       />
 
       <ArcadeGameSettingsDialog
@@ -498,6 +507,7 @@ export function ArcadeTopBar({
   onBackToLobby: () => void;
   onRestartSetup: () => void;
 }) {
+  const [viewOnly] = useViewOnlyMode();
   const [rulesOpen, setRulesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -531,14 +541,16 @@ export function ArcadeTopBar({
                 <BookOpen className="size-3.5 text-violet-400" />
                 <span className="hidden sm:inline">Reglas</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                title="Ajustes del juego e imágenes de cartas"
-                className="flex size-9 items-center justify-center rounded-xl border border-line bg-surface-2 text-zinc-200 hover:bg-surface-3"
-              >
-                <SlidersHorizontal className="size-4 text-amber-400" />
-              </button>
+              {!viewOnly && (
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  title="Ajustes del juego e imágenes de cartas"
+                  className="flex size-9 items-center justify-center rounded-xl border border-line bg-surface-2 text-zinc-200 hover:bg-surface-3"
+                >
+                  <SlidersHorizontal className="size-4 text-amber-400" />
+                </button>
+              )}
             </>
           )}
           <button
@@ -561,7 +573,7 @@ export function ArcadeTopBar({
             gameId={gameId}
             open={rulesOpen}
             onClose={() => setRulesOpen(false)}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={viewOnly ? undefined : () => setSettingsOpen(true)}
           />
           <ArcadeGameSettingsDialog
             gameId={gameId}

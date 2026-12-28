@@ -42,6 +42,7 @@ import type { TrickBidRoundPayload } from '../engine/scoring';
 import { keys, useGames, useInvalidate, useMatch, useMatchMutation } from '../hooks/queries';
 import { api } from '../lib/api';
 import { useDisplayPrefs } from '../lib/displayPrefs';
+import { useViewOnlyMode } from '../lib/editLock';
 import { VOICE_EVENT } from '../lib/speech';
 import type { Match, Round } from '../lib/types';
 import { alpha, cn, fmt, joinNames, matchRule } from '../lib/utils';
@@ -67,6 +68,7 @@ export default function MatchPage() {
   const { data: match, isLoading, error } = useMatch(id);
   const { data: games = [] } = useGames();
   const { layoutMode } = useDisplayPrefs();
+  const [viewOnly] = useViewOnlyMode();
   const isWideShell = useIsWideShell();
   const [isLandscapeWin, setIsLandscapeWin] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 680 && window.innerWidth > window.innerHeight : false,
@@ -996,12 +998,14 @@ export default function MatchPage() {
           >
             <RotateCcw className="size-4" /> Nueva partida con los mismos jugadores
           </button>
-          <button
-            onClick={remove}
-            className="flex h-11 w-full items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-rose-300"
-          >
-            <Trash2 className="size-4" /> Eliminar partida
-          </button>
+          {!viewOnly && (
+            <button
+              onClick={remove}
+              className="flex h-11 w-full items-center gap-2 rounded-xl border border-line bg-surface px-3 text-sm text-rose-300"
+            >
+              <Trash2 className="size-4" /> Eliminar partida
+            </button>
+          )}
         </div>
       </Sheet>
 

@@ -34,6 +34,7 @@ import { keys, useGame, useInvalidate } from '../hooks/queries';
 import { useAiAvailability, useAiRunning, useDeviceAiGeneration, type AiUpdateScope } from '../hooks/useAi';
 import { api } from '../lib/api';
 import { useDisplayPrefs } from '../lib/displayPrefs';
+import { useViewOnlyMode } from '../lib/editLock';
 import type { Game } from '../lib/types';
 import { alpha, cn, ensureVibrantGameColor, gameRule, imageFileToDataUrl } from '../lib/utils';
 
@@ -188,6 +189,7 @@ export default function GameDetail() {
   const { layoutMode } = useDisplayPrefs();
   const isWide = layoutMode !== 'mobile';
   const isWideShell = useIsWideShell();
+  const [viewOnly] = useViewOnlyMode();
 
   const [editing, setEditing] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -294,7 +296,7 @@ export default function GameDetail() {
         <div className="mt-3.5 flex flex-wrap items-center gap-4 sm:flex-nowrap">
           <button
             type="button"
-            onClick={() => (game.image_url ? setViewer(game.image_url) : setManaging(true))}
+            onClick={() => (game.image_url ? setViewer(game.image_url) : !viewOnly && setManaging(true))}
             aria-label={`Portada de ${game.name}`}
             title={game.image_url ? 'Ver portada en grande' : 'Toca para añadir o buscar portada'}
             className="shrink-0 transition-transform active:scale-95"
@@ -329,7 +331,7 @@ export default function GameDetail() {
         {!generating && game.ai_status === 'error' && (
           <p className="mt-4 text-sm text-rose-400">Aviso IA: {game.ai_error}</p>
         )}
-        {!generating && (game.ai_status === 'error' || game.ai_status === 'pending') && ai.available && (
+        {!viewOnly && !generating && (game.ai_status === 'error' || game.ai_status === 'pending') && ai.available && (
           <button
             type="button"
             onClick={() => triggerAiScope('missing')}
@@ -371,17 +373,19 @@ export default function GameDetail() {
             );
           })()}
 
-          <button
-            type="button"
-            disabled={generating}
-            aria-label="Actualizar o completar campos con IA"
+          {!viewOnly && (
+            <button
+              type="button"
+              disabled={generating}
+              aria-label="Actualizar o completar campos con IA"
             title="Completar datos faltantes, imágenes o secciones concretas con IA"
             onClick={() => setAiMenuOpen(true)}
             className="flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-violet-500/45 bg-violet-500/15 px-3 text-xs font-bold text-violet-300 hover:bg-violet-500/25 disabled:opacity-50"
           >
             {generating ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
             <span>IA</span>
-          </button>
+            </button>
+          )}
 
           {(() => {
             const localCount = game.local_pdf_names?.length || (game.local_pdf_name ? 1 : 0);
@@ -405,14 +409,16 @@ export default function GameDetail() {
             );
           })()}
 
-          <button
-            type="button"
-            aria-label="Editar parámetros"
-            onClick={() => setEditing(true)}
-            className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
-          >
-            <SlidersHorizontal className="size-4" />
-          </button>
+          {!viewOnly && (
+            <button
+              type="button"
+              aria-label="Editar parámetros"
+              onClick={() => setEditing(true)}
+              className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
+            >
+              <SlidersHorizontal className="size-4" />
+            </button>
+          )}
 
           <button
             type="button"
@@ -424,23 +430,28 @@ export default function GameDetail() {
             <Sparkles className="size-4" />
           </button>
 
-          <button
-            type="button"
-            aria-label={game.hidden ? 'Mostrar juego' : 'Ocultar juego'}
-            onClick={toggleHidden}
-            className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
-          >
-            {game.hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
-          </button>
+          {!viewOnly && (
+            <button
+              type="button"
+              aria-label={game.hidden ? 'Mostrar juego' : 'Ocultar juego'}
+              onClick={toggleHidden}
+              className="flex size-12 items-center justify-center rounded-2xl border border-line-strong bg-surface text-zinc-200 hover:bg-surface-2"
+            >
+              {game.hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+            </button>
+          )}
         </div>
 
         <section
           onDragOver={(e) => {
+            if (viewOnly) return;
             e.preventDefault();
             if (!droppingImages) setDroppingImages(true);
           }}
           onDragLeave={() => setDroppingImages(false)}
-          onDrop={(e) => void handleDirectSectionDrop(e)}
+          onDrop={(e) => {
+            if (!viewOnly) void handleDirectSectionDrop(e);
+          }}
           className={cn(
             'rounded-2xl transition-colors',
             droppingImages && 'ring-2 ring-violet-400 bg-violet-500/10 p-2 -mx-2',
@@ -448,6 +459,7 @@ export default function GameDetail() {
         >
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-zinc-50">Imágenes</h2>
+            {!viewOnly && (
             <div className="flex items-center gap-1.5">
               {(!game.image_url || game.images.length === 0) && (
                 <button
@@ -467,6 +479,7 @@ export default function GameDetail() {
                 <ImageIcon className="size-3.5" /> Gestionar
               </button>
             </div>
+            )}
           </div>
 
           {game.images.length ? (
@@ -493,7 +506,12 @@ export default function GameDetail() {
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-line-strong p-5 text-center">
-              <p className="text-xs text-zinc-400">Esta ficha aún no tiene portada ni imágenes. Arrastra una foto aquí, súbela o búscala automáticamente.</p>
+              <p className="text-xs text-zinc-400">
+                {viewOnly
+                  ? 'Esta ficha no tiene imágenes guardadas.'
+                  : 'Esta ficha aún no tiene portada ni imágenes. Arrastra una foto aquí, súbela o búscala automáticamente.'}
+              </p>
+              {!viewOnly && (
               <div className="flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
@@ -512,13 +530,14 @@ export default function GameDetail() {
                   <ImageIcon className="size-3.5" /> Subir o pegar URL
                 </button>
               </div>
+              )}
             </div>
           )}
         </section>
 
-        <SpecialCardsSection game={{ ...game, color: accent }} editable />
+        <SpecialCardsSection game={{ ...game, color: accent }} editable={!viewOnly} />
 
-        <GameRules game={{ ...game, color: accent }} onAiScope={triggerAiScope} aiBusy={generating} />
+        <GameRules game={{ ...game, color: accent }} onAiScope={viewOnly ? undefined : triggerAiScope} aiBusy={generating} />
       </div>
 
       {/* Modal para actualizar campos sueltos o rellenar lo que falte con IA */}
@@ -596,6 +615,7 @@ export default function GameDetail() {
           ) : (
             <div className="space-y-3 text-center">
               <p className="text-sm text-zinc-400">Aún no hay alternativas registradas para este juego.</p>
+              {!viewOnly && (
               <button
                 type="button"
                 disabled={generating}
@@ -607,6 +627,7 @@ export default function GameDetail() {
               >
                 <Wand2 className="size-3.5" /> Generar alternativas similares con IA
               </button>
+              )}
             </div>
           )}
         </div>
@@ -614,7 +635,7 @@ export default function GameDetail() {
 
       <GameFormDialog open={editing} onClose={() => setEditing(false)} game={{ ...game, color: accent }} />
       <ImagesDialog open={managing} onClose={() => setManaging(false)} game={game} />
-      <RulebookPdfDialog open={pdfOpen} onClose={() => setPdfOpen(false)} game={game} />
+      <RulebookPdfDialog open={pdfOpen} onClose={() => setPdfOpen(false)} game={game} readOnly={viewOnly} />
 
       {createPortal(
         <AnimatePresence>

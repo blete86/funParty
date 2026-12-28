@@ -9,11 +9,13 @@ import { useConfirm } from '../components/ui/Confirm';
 import { keys, useInvalidate, useStats } from '../hooks/queries';
 import { api } from '../lib/api';
 import { useDisplayPrefs } from '../lib/displayPrefs';
+import { useViewOnlyMode } from '../lib/editLock';
 import { alpha, cn, fmt, joinNames, shortDate } from '../lib/utils';
 
 export default function Dashboard() {
   const { data: stats } = useStats();
   const { layoutMode } = useDisplayPrefs();
+  const [viewOnly] = useViewOnlyMode();
   const isWide = layoutMode !== 'mobile';
   const [gameFilter, setGameFilter] = useState<string>('all');
   const invalidate = useInvalidate();
@@ -66,12 +68,14 @@ export default function Dashboard() {
         eyebrow="Estadísticas"
         title="Dashboard"
         action={
-          <button
-            onClick={reset}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
-          >
-            <RotateCcw className="size-4" /> Reiniciar
-          </button>
+          !viewOnly ? (
+            <button
+              onClick={reset}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+            >
+              <RotateCcw className="size-4" /> Reiniciar
+            </button>
+          ) : undefined
         }
       />
 

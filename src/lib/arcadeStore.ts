@@ -1,4 +1,5 @@
 import { api } from './api';
+import { isViewOnlyMode } from './editLock';
 
 export type ArcadeGameId =
   | 'poker_dice'
@@ -356,6 +357,7 @@ export function loadArcadeCustomCovers(): Partial<Record<ArcadeGameId, string>> 
 }
 
 export async function saveArcadeCustomCover(gameId: ArcadeGameId, imageUrlOrData: string | null): Promise<void> {
+  if (isViewOnlyMode()) throw new Error('Modo Visualización activo: desactívalo en Ajustes para editar.');
   const cur = loadArcadeCustomCovers();
   if (!imageUrlOrData) delete cur[gameId];
   else cur[gameId] = imageUrlOrData;
@@ -400,6 +402,7 @@ export function getEffectiveArcadeRules(gameId: ArcadeGameId): ArcadeRulesSpec {
 }
 
 export async function saveArcadeGameConfig(gameId: ArcadeGameId, patch: Partial<ArcadeGameConfig>): Promise<ArcadeGameConfig> {
+  if (isViewOnlyMode()) throw new Error('Modo Visualización activo: desactívalo en Ajustes para editar.');
   const all = loadAllArcadeConfigs();
   const next: ArcadeGameConfig = { ...all[gameId], ...patch };
   all[gameId] = next;
@@ -419,6 +422,7 @@ export async function saveArcadeGameConfig(gameId: ArcadeGameId, patch: Partial<
 }
 
 export async function resetArcadeGameConfig(gameId: ArcadeGameId): Promise<ArcadeGameConfig> {
+  if (isViewOnlyMode()) throw new Error('Modo Visualización activo: desactívalo en Ajustes para editar.');
   const all = loadAllArcadeConfigs();
   all[gameId] = { ...DEFAULT_ARCADE_CONFIGS[gameId], customRules: null };
   const json = JSON.stringify(all);
@@ -459,6 +463,7 @@ export async function saveGameCardImage(
   cardKey: string,
   imageUrlOrData: string | null,
 ): Promise<Record<string, string>> {
+  if (isViewOnlyMode()) throw new Error('Modo Visualización activo: desactívalo en Ajustes para editar.');
   const all = loadAllArcadeCardImages();
   const curGame = { ...(all[gameId] ?? {}) };
   if (!imageUrlOrData) delete curGame[cardKey];
