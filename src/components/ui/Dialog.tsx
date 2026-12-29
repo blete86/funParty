@@ -4,10 +4,20 @@ import { useEffect, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '../../lib/utils';
 
-function useEscape(open: boolean, onClose: () => void) {
+let confirmLayerOpen = false;
+export function setConfirmLayerActive(active: boolean) {
+  confirmLayerOpen = active;
+}
+
+function useEscape(open: boolean, onClose: () => void, isConfirmLayer = false) {
   useEffect(() => {
     if (!open) return;
-    const fn = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const fn = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Si hay una confirmación abierta encima de otro modal, Escape cierra solo la confirmación
+      if (!isConfirmLayer && confirmLayerOpen) return;
+      onClose();
+    };
     window.addEventListener('keydown', fn);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -15,7 +25,7 @@ function useEscape(open: boolean, onClose: () => void) {
       window.removeEventListener('keydown', fn);
       document.body.style.overflow = prev;
     };
-  }, [open, onClose]);
+  }, [open, onClose, isConfirmLayer]);
 }
 
 interface DialogProps {
@@ -26,17 +36,33 @@ interface DialogProps {
   children: ReactNode;
   footer?: ReactNode;
   className?: string;
+  zIndexClass?: string;
+  isConfirmLayer?: boolean;
 }
 
-/** Modal centrado con fondo difuminado (equivalente al Dialog de la app original). */
-export function Dialog({ open, onClose, title, description, children, footer, className }: DialogProps) {
-  useEscape(open, onClose);
+/** Modal centrado con fondo difuminado. */
+export function Dialog({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  className,
+  zIndexClass = 'z-[60]',
+  isConfirmLayer = false,
+}: DialogProps) {
+  useEscape(open, onClose, isConfirmLayer);
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+        <div
+          className={cn('fixed inset-0 flex items-center justify-center p-4', zIndexClass)}
+          role="dialog"
+          aria-modal="true"
+        >
           <motion.div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/65 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -55,10 +81,11 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
             {(title || description) && (
               <div className="px-4 pt-4 pb-2 pr-10">
                 {title && <h2 className="text-base font-semibold text-zinc-100">{title}</h2>}
-                {description && <p className="mt-1 text-sm text-zinc-400">{description}</p>}
+                {description && <p className="mt-1 text-sm leading-relaxed text-zinc-400">{description}</p>}
               </div>
             )}
             <button
+              type="button"
               aria-label="Cerrar"
               onClick={onClose}
               className="absolute top-3 right-3 rounded-lg p-1 text-zinc-400 hover:bg-surface-2 hover:text-zinc-100"
@@ -77,7 +104,7 @@ export function Dialog({ open, onClose, title, description, children, footer, cl
 
 /** Panel inferior (Resumen, Normas, Opciones de la partida). */
 export function Sheet({ open, onClose, title, description, children, className }: DialogProps) {
-  useEscape(open, onClose);
+  useEscape(open, onClose, false);
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -104,7 +131,12 @@ export function Sheet({ open, onClose, title, description, children, className }
                 {title && <h2 className="text-base font-semibold text-zinc-100">{title}</h2>}
                 {description && <p className="mt-0.5 text-sm text-zinc-400">{description}</p>}
               </div>
-              <button aria-label="Cerrar" onClick={onClose} className="rounded-lg p-1 text-zinc-400 hover:bg-surface-2 hover:text-zinc-100">
+              <button
+                type="button"
+                aria-label="Cerrar"
+                onClick={onClose}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-surface-2 hover:text-zinc-100"
+              >
                 <X className="size-4" />
               </button>
             </div>

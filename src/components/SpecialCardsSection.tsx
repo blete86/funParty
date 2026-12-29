@@ -23,6 +23,7 @@ import type { Game, SpecialCard, SpecialCardMotif, SpecialCardShape } from '../l
 import { alpha, cn, norm } from '../lib/utils';
 import { ResilientGameImg } from './ResilientGameImg';
 import { Button } from './ui/Button';
+import { useConfirm } from './ui/Confirm';
 import { Dialog } from './ui/Dialog';
 
 const MOTIF_OPTIONS: { value: SpecialCardMotif; label: string }[] = [
@@ -286,6 +287,7 @@ export function SpecialCardsSection({
   const [editingCard, setEditingCard] = useState<SpecialCard | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const invalidate = useInvalidate();
+  const confirm = useConfirm();
 
   if (!cards.length && !editable) return null;
 
@@ -326,9 +328,17 @@ export function SpecialCardsSection({
     await saveCardsList(copy);
   }
 
-  async function handleDelete(card: SpecialCard) {
+  async function handleDelete(card: SpecialCard): Promise<boolean> {
+    const ok = await confirm({
+      title: `¿Eliminar la carta «${card.name}»?`,
+      description: `Se borrará de las cartas especiales de ${game.name} (podrás recuperarla desde Ajustes › Deshacer cambios).`,
+      confirmLabel: 'Eliminar carta',
+      danger: true,
+    });
+    if (!ok) return false;
     await saveCardsList(cards.filter((c) => c.id !== card.id));
-    toast(`Carta «${card.name}» eliminada`);
+    toast.success(`Carta «${card.name}» eliminada`);
+    return true;
   }
 
   return (
@@ -472,9 +482,9 @@ export function SpecialCardsSection({
                         <span />
                       )}
 
-                      {editable && !search.trim() && (
+                      {editable && (
                         <div className="flex items-center gap-0.5">
-                          {cards.length > 1 && (
+                          {cards.length > 1 && !search.trim() && (
                             <>
                               <button
                                 type="button"
@@ -545,6 +555,17 @@ export function SpecialCardsSection({
             setIsCreating(false);
             setEditingCard(null);
           }}
+          onDelete={
+            editingCard
+              ? async () => {
+                  const deleted = await handleDelete(editingCard);
+                  if (deleted) {
+                    setIsCreating(false);
+                    setEditingCard(null);
+                  }
+                }
+              : undefined
+          }
           onSave={async (saved) => {
             const exists = cards.some((c) => c.id === saved.id);
             const next = exists ? cards.map((c) => (c.id === saved.id ? saved : c)) : [...cards, saved];
@@ -565,6 +586,7 @@ function SpecialCardEditorDialog({
   shape,
   defaultColor,
   onClose,
+  onDelete,
   onSave,
 }: {
   open: boolean;
@@ -572,6 +594,7 @@ function SpecialCardEditorDialog({
   shape: SpecialCardShape;
   defaultColor: string;
   onClose: () => void;
+  onDelete?: () => Promise<void>;
   onSave: (card: SpecialCard) => Promise<void>;
 }) {
   const [name, setName] = useState(initial?.name ?? '');
@@ -783,6 +806,18 @@ function SpecialCardEditorDialog({
             Guardar carta
           </Button>
         </div>
+
+        {initial && onDelete && (
+          <Button
+            type="button"
+            variant="danger"
+            className="w-full"
+            disabled={busy}
+            onClick={() => void onDelete()}
+          >
+            <Trash2 className="size-4" /> Eliminar carta
+          </Button>
+        )}
       </form>
     </Dialog>
   );

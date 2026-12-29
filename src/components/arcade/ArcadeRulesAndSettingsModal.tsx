@@ -18,6 +18,7 @@ import { alpha, cn } from '../../lib/utils';
 import { ResilientGameImg } from '../ResilientGameImg';
 import { fitCardImageToShape } from '../SpecialCardsSection';
 import { Button } from '../ui/Button';
+import { useConfirm } from '../ui/Confirm';
 import { Dialog, Sheet } from '../ui/Dialog';
 import { Segmented, Tabs } from '../ui/Segmented';
 
@@ -159,6 +160,7 @@ export function ArcadeGameSettingsDialog({
   const [cardImages, setCardImages] = useState<Record<string, string>>(() => loadGameCardImages(gameId));
   const [selectedCardGroup, setSelectedCardGroup] = useState<string>('ALL');
   const [editingSlot, setEditingSlot] = useState<ArcadeUniqueCardSlot | null>(null);
+  const confirm = useConfirm();
 
   useEffect(() => {
     if (!open) return;
@@ -546,6 +548,13 @@ export function ArcadeGameSettingsDialog({
                         }
                       }}
                       onClear={async () => {
+                        const ok = await confirm({
+                          title: `¿Eliminar la imagen de «${slot.label}»?`,
+                          description: 'Esta carta volverá a usar su diseño ilustrado por defecto (puedes revertirlo en Ajustes › Deshacer cambios).',
+                          confirmLabel: 'Eliminar imagen',
+                          danger: true,
+                        });
+                        if (!ok) return;
                         const updated = await saveGameCardImage(gameId!, slot.key, null);
                         setCardImages(updated);
                         toast(`Imagen restaurada en «${slot.label}»`);
