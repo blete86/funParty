@@ -1,3 +1,4 @@
+import { touchLastEditModification } from './editLock';
 /**
  * Motor Criptográfico Zero-Knowledge (Web Crypto API: PBKDF2-SHA256 + AES-256-GCM)
  * y Sincronización Integral PC ↔ Móvil sobre Cloudflare Worker + KV (FUNPARTY_KV).

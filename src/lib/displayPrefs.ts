@@ -1,3 +1,4 @@
+import { touchLastEditModification } from './editLock';
 import { useEffect, useState } from 'react';
 
 export type LayoutMode = 'mobile' | 'tablet' | 'tv';
@@ -50,6 +51,7 @@ export function loadDisplayPrefs(): DisplayPrefs {
 }
 
 export function saveDisplayPrefs(next: Partial<DisplayPrefs>): DisplayPrefs {
+  touchLastEditModification();
   const merged: DisplayPrefs = { ...loadDisplayPrefs(), ...next };
   try {
     globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(merged));

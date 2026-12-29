@@ -1,3 +1,4 @@
+import { touchLastEditModification } from '../editLock';
 import { getCleanWorkerBaseUrl } from '../workerUrl';
 
 export type AiProvider = 'gemini' | 'groq' | 'nvidia' | 'anthropic' | 'openai';
@@ -235,6 +236,7 @@ export function loadAiConfig(storage: KV | null = defaultStore()): AiConfig | nu
 }
 
 export function saveAiConfig(config: AiConfig, storage: KV | null = defaultStore()) {
+  touchLastEditModification();
   saveProviderConfig(config.provider, config.apiKey, config.model, storage);
   setPreferredAiOption(config.provider, storage);
 }

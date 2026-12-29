@@ -1,3 +1,4 @@
+import { touchLastEditModification } from './editLock';
 import { useEffect, useState } from 'react';
 
 export type LogoId =
@@ -754,6 +755,7 @@ export function applyAppearanceToDom(state: BrandAppearanceState = loadAppearanc
 }
 
 export function saveAppearance(patch: Partial<BrandAppearanceState>): BrandAppearanceState {
+  touchLastEditModification();
   const cur = loadAppearance();
   const next: BrandAppearanceState = {
     ...cur,

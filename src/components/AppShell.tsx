@@ -1,12 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Cloud, Eye, Gamepad2, Home, Library, Loader2, Monitor, Moon, PlusCircle, RotateCw, Settings, Smartphone, Sun, Tablet, Timer } from 'lucide-react';
 import { motion } from 'motion/react';
-import { createContext, useContext, useEffect, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { toast } from 'sonner';
 import { getCloudSyncStatus, onCloudSyncStateChange, runEncryptedCloudSync } from '../lib/cloudSync';
 import { applyLayoutModeOrientation, useDisplayPrefs, type LayoutMode } from '../lib/displayPrefs';
-import { useViewOnlyMode } from '../lib/editLock';
+import {
+  AUTO_VIEW_ONLY_TRIGGERED_EVENT,
+  checkAndApplyAutoViewOnlyTimeout,
+  useViewOnlyMode,
+} from '../lib/editLock';
 import { saveAppearance, useAppearance } from '../lib/themes';
 import { useTvRemoteNavigation } from '../lib/tvRemote';
 import { cn } from '../lib/utils';
@@ -168,8 +172,88 @@ export function GlobalQuickControls({ compactLayout = false }: { compactLayout?:
   );
 }
 
+
+const savedScrollPositions = new Map<string, number>();
+
+function resetViewportScrollToTop() {
+  if (typeof window === 'undefined') return;
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
+/**
+ * Gestiona el scroll entre pantallas y el bloqueo automático a Modo Visualización tras 15 min sin modificaciones:
+ * - Al navegar a cualquier sección nueva, ficha, partida, juego del Salón o pestaña, sube siempre el scroll arriba del todo (0, 0)
+ *   para que jamás herede el scroll bajo de la pantalla anterior.
+ * - Al pulsar «Atrás» (POP) hacia el catálogo `/juegos`, restaura la altura exacta donde estabas leyendo.
+ */
+function useShellScrollAndAutoLock() {
+  const location = useLocation();
+  const navType = useNavigationType();
+  const routeViewKey = `${location.pathname}${location.search}`;
+  const currentKeyRef = useRef(routeViewKey);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+    const onScroll = () => {
+      savedScrollPositions.set(currentKeyRef.current, window.scrollY || document.documentElement.scrollTop || 0);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useLayoutEffect(() => {
+    currentKeyRef.current = routeViewKey;
+
+    if (navType === 'POP' && location.pathname === '/juegos') {
+      const prevY = savedScrollPositions.get(routeViewKey) ?? 0;
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: prevY, left: 0, behavior: 'instant' as ScrollBehavior });
+      });
+      return;
+    }
+
+    resetViewportScrollToTop();
+    const raf = requestAnimationFrame(() => resetViewportScrollToTop());
+    return () => cancelAnimationFrame(raf);
+  }, [routeViewKey, navType, location.pathname]);
+
+  // Vigilante global de los 15 minutos sin modificaciones -> pasa solo a Modo Visualización
+  useEffect(() => {
+    checkAndApplyAutoViewOnlyTimeout();
+
+    const onAutoLocked = () => {
+      toast.message('🔒 Modo Visualización activado automáticamente tras 15 minutos sin modificaciones');
+    };
+    const onWakeCheck = () => {
+      if (document.visibilityState === 'visible') {
+        checkAndApplyAutoViewOnlyTimeout();
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      checkAndApplyAutoViewOnlyTimeout();
+    }, 10_000);
+
+    window.addEventListener(AUTO_VIEW_ONLY_TRIGGERED_EVENT, onAutoLocked);
+    window.addEventListener('focus', onWakeCheck);
+    document.addEventListener('visibilitychange', onWakeCheck);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener(AUTO_VIEW_ONLY_TRIGGERED_EVENT, onAutoLocked);
+      window.removeEventListener('focus', onWakeCheck);
+      document.removeEventListener('visibilitychange', onWakeCheck);
+    };
+  }, []);
+}
+
 export function AppShell() {
   useTvRemoteNavigation();
+  useShellScrollAndAutoLock();
   const { layoutMode } = useDisplayPrefs();
   const { designSystem } = useAppearance();
   const isPrisma = designSystem === 'prisma';
@@ -249,6 +333,7 @@ export function AppShell() {
                       key={to}
                       to={to}
                       end={end}
+                      onClick={() => resetViewportScrollToTop()}
                       className={({ isActive }) =>
                         cn(
                           'relative flex shrink-0 items-center gap-2 rounded-2xl px-3.5 py-2 text-xs font-extrabold transition-colors',
@@ -315,6 +400,7 @@ export function AppShell() {
                     key={to}
                     to={to}
                     end={end}
+                    onClick={() => resetViewportScrollToTop()}
                     className={({ isActive }) =>
                       cn(
                         'flex flex-col items-center justify-center gap-1 rounded-2xl py-2 text-[11px] font-bold transition-all',
@@ -378,6 +464,7 @@ export function AppShell() {
                     key={to}
                     to={to}
                     end={end}
+                    onClick={() => resetViewportScrollToTop()}
                     className={({ isActive }) =>
                       cn(
                         'relative flex flex-1 flex-col items-center justify-center gap-0.5 font-bold transition-colors',

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { touchLastEditModification } from './editLock';
 import type { GameDoc, MatchDoc, PlayerDoc } from '../engine/types';
 import type { VaultDatabaseSnapshot } from './local/localRepo';
 
@@ -93,6 +94,7 @@ function openUndoDb(): Promise<IDBDatabase> {
 }
 
 export async function pushUndoEntry(entry: Omit<UndoHistoryEntry, 'seq' | 'createdAt'>): Promise<void> {
+  touchLastEditModification();
   if (isUndoRecordingSuppressed()) return;
   try {
     const db = await openUndoDb();
@@ -185,6 +187,7 @@ export async function popUndoEntry(specificSeq?: number): Promise<UndoHistoryEnt
       }
       tx.oncomplete = tx.onerror = () => db.close();
     });
+    if (entry) touchLastEditModification();
     emitUndoChanged();
     return entry;
   } catch {

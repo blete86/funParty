@@ -34,7 +34,7 @@ import { useConfirm } from '../components/ui/Confirm';
 import { Tabs } from '../components/ui/Segmented';
 import { keys, useInvalidate, useMatches, usePlayers } from '../hooks/queries';
 import { api } from '../lib/api';
-import { useViewOnlyMode } from '../lib/editLock';
+import { useEditRemainingMinutes, useViewOnlyMode } from '../lib/editLock';
 import { getBackup } from '../lib/local/backup';
 import { undoRecentAppChange } from '../lib/local/localApi';
 import type { Player } from '../lib/types';
@@ -71,6 +71,7 @@ const VALID_TABS: Tab[] = [
 
 function ViewModeAndUndoDeck() {
   const [viewOnly, setViewOnly] = useViewOnlyMode();
+  const remainingMin = useEditRemainingMinutes();
   const undoItems = useUndoSummaries();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [undoBusy, setUndoBusy] = useState(false);
@@ -131,7 +132,7 @@ function ViewModeAndUndoDeck() {
             <p className="mt-1 text-xs leading-relaxed text-zinc-300">
               {viewOnly
                 ? 'La edición está desactivada en toda la app: puedes consultar fichas, crear y jugar partidas o entrar al Salón sin riesgo de borrar ni modificar nada.'
-                : 'Puedes editar fichas, cartas especiales, jugadores y ajustes. Activa el Modo Visualización cuando vayas a pasar el dispositivo en la mesa.'}
+                : `Puedes editar fichas, cartas, jugadores y ajustes. Tras 15 min sin hacer modificaciones cambiará solo a Modo Visualización (quedan ~${remainingMin} min).`}
             </p>
           </div>
         </div>
