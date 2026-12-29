@@ -1124,17 +1124,32 @@ export function MartinettiGame({
     const env = loadArcadeSession<MartinettiSession>('martinetti', sid);
     if (!env) return;
     setSessionId(env.summary.sessionId);
-          setSeats(env.state.seats);
-          setProgressIdx(env.state.progressIdx);
-          setTurnIdx(env.state.turnIdx);
-          setDice(env.state.dice);
-          setLastGainSteps(null);
-          setRecordInStats(env.state.recordInStats);
-          setSoundOn(env.state.soundOn);
-          setPhase('playing');
-        }}
-        onDiscardSaved={() => {
-          clearArcadeSession('martinetti', sessionId);
+    setSeats(env.state.seats);
+    setProgressIdx(env.state.progressIdx);
+    setTurnIdx(env.state.turnIdx);
+    setDice(env.state.dice);
+    setLastGainSteps(null);
+    setRecordInStats(env.state.recordInStats);
+    setSoundOn(env.state.soundOn);
+    setPhase('playing');
+  }
+
+  useEffect(() => {
+    if (initialSessionId && phase === 'setup') resumeMartinetti(initialSessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSessionId]);
+
+  if (phase === 'setup') {
+    return (
+      <ArcadeMatchSetupCard
+        gameId="martinetti"
+        customCover={customCover}
+        savedSessionsList={savedList}
+        maxPlayers={6}
+        onBackToLobby={onBackToLobby}
+        onResumeSaved={(sid) => resumeMartinetti(sid)}
+        onDiscardSaved={(sid) => {
+          clearArcadeSession('martinetti', sid);
           setSavedList(listArcadeSessionsForGame('martinetti'));
         }}
         onStartNew={startNew}
