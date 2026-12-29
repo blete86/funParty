@@ -1,7 +1,7 @@
 import { Bot, Check, Dices, Flame } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { ARCADE_STORE_EVENT, clearArcadeSession, loadArcadeGameConfig, loadArcadeSession, saveArcadeSession } from '../../lib/arcadeStore';
+import { ARCADE_STORE_EVENT, clearArcadeSession, createArcadeSessionId, listArcadeSessionsForGame, loadArcadeGameConfig, loadArcadeSession, saveArcadeSession } from '../../lib/arcadeStore';
 import { haptic, playVictorySound } from '../../lib/sound';
 import { alpha, cn } from '../../lib/utils';
 import { Die3DPip } from '../ArcadeVisuals3D';
@@ -96,15 +96,17 @@ interface YahtzeeSession {
 }
 
 export function YahtzeeGame({
+  initialSessionId,
   customCover,
   onBackToLobby,
 }: {
+  initialSessionId?: string | null;
   customCover?: string | null;
   onBackToLobby: () => void;
 }) {
-  const savedInit = useMemo(() => loadArcadeSession<YahtzeeSession>('yahtzee'), []);
+  const [sessionId, setSessionId] = useState<string>(() => initialSessionId || createArcadeSessionId('yahtzee'));
+  const [savedList, setSavedList] = useState(() => listArcadeSessionsForGame('yahtzee'));
   const [phase, setPhase] = useState<'setup' | 'playing' | 'finished'>('setup');
-  const [hasSaved, setHasSaved] = useState(Boolean(savedInit));
 
   const [seats, setSeats] = useState<ArcadeSeat[]>([]);
   const [scores, setScores] = useState<Record<string, Partial<Record<YahtzeeCatKey, number>>>>({});
@@ -136,8 +138,9 @@ export function YahtzeeGame({
       `Ronda ${roundNum} de ${YAHTZEE_CATS.length} · Turno de ${seats[turnIdx]?.name ?? ''}`,
       seats.map((s) => s.name).join(', '),
       { seats, scores, roundNum, turnIdx, rollsUsed, dice, recordInStats, soundOn },
+      sessionId,
     );
-  }, [phase, seats, scores, roundNum, turnIdx, rollsUsed, dice, recordInStats, soundOn]);
+  }, [sessionId, phase, seats, scores, roundNum, turnIdx, rollsUsed, dice, recordInStats, soundOn]);
 
   const totals = useMemo(() => {
     const out: Record<string, number> = {};
@@ -166,6 +169,7 @@ export function YahtzeeGame({
   }
 
   function startNew(cfg: { seats: ArcadeSeat[]; recordInStats: boolean; soundOn: boolean }) {
+    setSessionId(createArcadeSessionId('yahtzee'));
     const init: Record<string, Partial<Record<YahtzeeCatKey, number>>> = {};
     for (const s of cfg.seats) init[s.id] = {};
     setSeats(cfg.seats);
@@ -219,8 +223,8 @@ export function YahtzeeGame({
       setTurnIdx(0);
       resetTurn();
     } else {
-      clearArcadeSession('yahtzee');
-      setHasSaved(false);
+      clearArcadeSession('yahtzee', sessionId);
+      setSavedList(listArcadeSessionsForGame('yahtzee'));
       setPhase('finished');
       if (soundOn) playVictorySound();
       if (recordInStats) {
@@ -302,31 +306,38 @@ export function YahtzeeGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, curSeat?.id, rollsUsed, rolling, dice]);
 
-  if (phase === 'setup') {
-    const saved = hasSaved ? loadArcadeSession<YahtzeeSession>('yahtzee')?.summary ?? null : null;
-    return (
-      <ArcadeMatchSetupCard
-        gameId="yahtzee"
-        customCover={customCover}
-        savedSummary={saved}
-        maxPlayers={6}
-        onBackToLobby={onBackToLobby}
-        onResumeSaved={() => {
-          const env = loadArcadeSession<YahtzeeSession>('yahtzee');
-          if (!env) return;
-          setSeats(env.state.seats);
+  function resumeYahtzee(sid?: string) {
+    const env = loadArcadeSession<YahtzeeSession>('yahtzee', sid);
+    if (!env) return;
+    setSessionId(env.summary.sessionId);
+    setSeats(env.state.seats);
           setScores(env.state.scores);
           setRoundNum(env.state.roundNum);
           setTurnIdx(env.state.turnIdx);
           setRollsUsed(env.state.rollsUsed);
           setDice(env.state.dice);
           setRecordInStats(env.state.recordInStats);
-          setSoundOn(env.state.soundOn);
-          setPhase('playing');
-        }}
-        onDiscardSaved={() => {
-          clearArcadeSession('yahtzee');
-          setHasSaved(false);
+    setSoundOn(env.state.soundOn);
+    setPhase('playing');
+  }
+
+  useEffect(() => {
+    if (initialSessionId && phase === 'setup') resumeYahtzee(initialSessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSessionId]);
+
+  if (phase === 'setup') {
+    return (
+      <ArcadeMatchSetupCard
+        gameId="yahtzee"
+        customCover={customCover}
+        savedSessionsList={savedList}
+        maxPlayers={6}
+        onBackToLobby={onBackToLobby}
+        onResumeSaved={(sid) => resumeYahtzee(sid)}
+        onDiscardSaved={(sid) => {
+          clearArcadeSession('yahtzee', sid);
+          setSavedList(listArcadeSessionsForGame('yahtzee'));
         }}
         onStartNew={startNew}
         rulesHighlight={
@@ -349,7 +360,7 @@ export function YahtzeeGame({
         onToggleSound={() => setSoundOn((s) => !s)}
         onBackToLobby={onBackToLobby}
         onRestartSetup={() => {
-          setHasSaved(Boolean(loadArcadeSession('yahtzee')));
+          setSavedList(listArcadeSessionsForGame('yahtzee'));
           setPhase('setup');
         }}
       />
@@ -554,15 +565,17 @@ interface FarkleSession {
 }
 
 export function FarkleGame({
+  initialSessionId,
   customCover,
   onBackToLobby,
 }: {
+  initialSessionId?: string | null;
   customCover?: string | null;
   onBackToLobby: () => void;
 }) {
-  const savedInit = useMemo(() => loadArcadeSession<FarkleSession>('farkle'), []);
+  const [sessionId, setSessionId] = useState<string>(() => initialSessionId || createArcadeSessionId('farkle'));
+  const [savedList, setSavedList] = useState(() => listArcadeSessionsForGame('farkle'));
   const [phase, setPhase] = useState<'setup' | 'playing' | 'finished'>('setup');
-  const [hasSaved, setHasSaved] = useState(Boolean(savedInit));
 
   const [seats, setSeats] = useState<ArcadeSeat[]>([]);
   const [totals, setTotals] = useState<Record<string, number>>({});
@@ -595,8 +608,9 @@ export function FarkleGame({
       `Meta ${targetGoal} pts · Turno de ${seats[turnIdx]?.name ?? ''}`,
       seats.map((s) => s.name).join(', '),
       { seats, totals, turnIdx, turnPoints, rolledOnce, farkled, dice, targetGoal, recordInStats, soundOn },
+      sessionId,
     );
-  }, [phase, seats, totals, turnIdx, turnPoints, rolledOnce, farkled, dice, recordInStats, soundOn]);
+  }, [sessionId, phase, seats, totals, turnIdx, turnPoints, rolledOnce, farkled, dice, recordInStats, soundOn]);
 
   const ranking = useMemo(
     () => [...seats].map((s) => ({ seat: s, total: totals[s.id] ?? 0 })).sort((a, b) => b.total - a.total),
@@ -620,6 +634,7 @@ export function FarkleGame({
   }
 
   function startNew(cfg: { seats: ArcadeSeat[]; recordInStats: boolean; soundOn: boolean }) {
+    setSessionId(createArcadeSessionId('farkle'));
     const init: Record<string, number> = {};
     for (const s of cfg.seats) init[s.id] = 0;
     setSeats(cfg.seats);
@@ -684,8 +699,8 @@ export function FarkleGame({
     if (!curSeat.isCpu) toast.success(`${curSeat.name} guarda +${gain} pts (Total: ${newTot})`);
 
     if (newTot >= targetGoal) {
-      clearArcadeSession('farkle');
-      setHasSaved(false);
+      clearArcadeSession('farkle', sessionId);
+      setSavedList(listArcadeSessionsForGame('farkle'));
       setPhase('finished');
       if (soundOn) playVictorySound();
       if (recordInStats) {
@@ -750,32 +765,39 @@ export function FarkleGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, curSeat?.id, rolledOnce, rolling, farkled, dice, turnPoints]);
 
-  if (phase === 'setup') {
-    const saved = hasSaved ? loadArcadeSession<FarkleSession>('farkle')?.summary ?? null : null;
-    return (
-      <ArcadeMatchSetupCard
-        gameId="farkle"
-        customCover={customCover}
-        savedSummary={saved}
-        maxPlayers={6}
-        onBackToLobby={onBackToLobby}
-        onResumeSaved={() => {
-          const env = loadArcadeSession<FarkleSession>('farkle');
-          if (!env) return;
+  function resumeFarkle(sid?: string) {
+    const env = loadArcadeSession<FarkleSession>('farkle', sid);
+    if (!env) return;
+    setSessionId(env.summary.sessionId);
           setSeats(env.state.seats);
           setTotals(env.state.totals);
           setTurnIdx(env.state.turnIdx);
           setTurnPoints(env.state.turnPoints);
           setRolledOnce(env.state.rolledOnce);
           setFarkled(env.state.farkled);
-          setDice(env.state.dice);
-          setRecordInStats(env.state.recordInStats);
-          setSoundOn(env.state.soundOn);
-          setPhase('playing');
-        }}
-        onDiscardSaved={() => {
-          clearArcadeSession('farkle');
-          setHasSaved(false);
+    setDice(env.state.dice);
+    setRecordInStats(env.state.recordInStats);
+    setSoundOn(env.state.soundOn);
+    setPhase('playing');
+  }
+
+  useEffect(() => {
+    if (initialSessionId && phase === 'setup') resumeFarkle(initialSessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSessionId]);
+
+  if (phase === 'setup') {
+    return (
+      <ArcadeMatchSetupCard
+        gameId="farkle"
+        customCover={customCover}
+        savedSessionsList={savedList}
+        maxPlayers={6}
+        onBackToLobby={onBackToLobby}
+        onResumeSaved={(sid) => resumeFarkle(sid)}
+        onDiscardSaved={(sid) => {
+          clearArcadeSession('farkle', sid);
+          setSavedList(listArcadeSessionsForGame('farkle'));
         }}
         onStartNew={startNew}
         rulesHighlight={
@@ -799,7 +821,7 @@ export function FarkleGame({
         onToggleSound={() => setSoundOn((s) => !s)}
         onBackToLobby={onBackToLobby}
         onRestartSetup={() => {
-          setHasSaved(Boolean(loadArcadeSession('farkle')));
+          setSavedList(listArcadeSessionsForGame('farkle'));
           setPhase('setup');
         }}
       />
@@ -971,15 +993,17 @@ interface MartinettiSession {
 }
 
 export function MartinettiGame({
+  initialSessionId,
   customCover,
   onBackToLobby,
 }: {
+  initialSessionId?: string | null;
   customCover?: string | null;
   onBackToLobby: () => void;
 }) {
-  const savedInit = useMemo(() => loadArcadeSession<MartinettiSession>('martinetti'), []);
+  const [sessionId, setSessionId] = useState<string>(() => initialSessionId || createArcadeSessionId('martinetti'));
+  const [savedList, setSavedList] = useState(() => listArcadeSessionsForGame('martinetti'));
   const [phase, setPhase] = useState<'setup' | 'playing' | 'finished'>('setup');
-  const [hasSaved, setHasSaved] = useState(Boolean(savedInit));
 
   const [seats, setSeats] = useState<ArcadeSeat[]>([]);
   const [progressIdx, setProgressIdx] = useState<Record<string, number>>({});
@@ -1007,8 +1031,9 @@ export function MartinettiGame({
       `Carrera 1→12→1 · Turno de ${seats[turnIdx]?.name ?? ''}`,
       seats.map((s) => s.name).join(', '),
       { seats, progressIdx, turnIdx, dice, lastGainSteps, recordInStats, soundOn },
+      sessionId,
     );
-  }, [phase, seats, progressIdx, turnIdx, dice, lastGainSteps, recordInStats, soundOn]);
+  }, [sessionId, phase, seats, progressIdx, turnIdx, dice, lastGainSteps, recordInStats, soundOn]);
 
   const ranking = useMemo(
     () =>
@@ -1022,6 +1047,7 @@ export function MartinettiGame({
   );
 
   function startNew(cfg: { seats: ArcadeSeat[]; recordInStats: boolean; soundOn: boolean }) {
+    setSessionId(createArcadeSessionId('martinetti'));
     const init: Record<string, number> = {};
     for (const s of cfg.seats) init[s.id] = 0;
     setSeats(cfg.seats);
@@ -1056,8 +1082,8 @@ export function MartinettiGame({
         setProgressIdx(nextMap);
 
         if (newStep >= activeTrack.length) {
-          clearArcadeSession('martinetti');
-          setHasSaved(false);
+          clearArcadeSession('martinetti', sessionId);
+          setSavedList(listArcadeSessionsForGame('martinetti'));
           setPhase('finished');
           if (soundOn) playVictorySound();
           if (recordInStats) {
@@ -1094,18 +1120,10 @@ export function MartinettiGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, curSeat?.id, rolling, progressIdx, lastGainSteps]);
 
-  if (phase === 'setup') {
-    const saved = hasSaved ? loadArcadeSession<MartinettiSession>('martinetti')?.summary ?? null : null;
-    return (
-      <ArcadeMatchSetupCard
-        gameId="martinetti"
-        customCover={customCover}
-        savedSummary={saved}
-        maxPlayers={6}
-        onBackToLobby={onBackToLobby}
-        onResumeSaved={() => {
-          const env = loadArcadeSession<MartinettiSession>('martinetti');
-          if (!env) return;
+  function resumeMartinetti(sid?: string) {
+    const env = loadArcadeSession<MartinettiSession>('martinetti', sid);
+    if (!env) return;
+    setSessionId(env.summary.sessionId);
           setSeats(env.state.seats);
           setProgressIdx(env.state.progressIdx);
           setTurnIdx(env.state.turnIdx);
@@ -1116,8 +1134,8 @@ export function MartinettiGame({
           setPhase('playing');
         }}
         onDiscardSaved={() => {
-          clearArcadeSession('martinetti');
-          setHasSaved(false);
+          clearArcadeSession('martinetti', sessionId);
+          setSavedList(listArcadeSessionsForGame('martinetti'));
         }}
         onStartNew={startNew}
         rulesHighlight={
@@ -1146,7 +1164,7 @@ export function MartinettiGame({
         onToggleSound={() => setSoundOn((s) => !s)}
         onBackToLobby={onBackToLobby}
         onRestartSetup={() => {
-          setHasSaved(Boolean(loadArcadeSession('martinetti')));
+          setSavedList(listArcadeSessionsForGame('martinetti'));
           setPhase('setup');
         }}
       />

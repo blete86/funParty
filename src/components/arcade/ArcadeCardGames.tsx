@@ -1,17 +1,19 @@
-import { Bot, Check, Hand, Layers, Shield, Sparkles } from 'lucide-react';
+import { Bot, Check, Hand, Layers, Shield, Sparkles, Target } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   ARCADE_STORE_EVENT,
   clearArcadeSession,
+  createArcadeSessionId,
+  listArcadeSessionsForGame,
   loadArcadeGameConfig,
   loadArcadeSession,
   loadGameCardImages,
   saveArcadeSession,
 } from '../../lib/arcadeStore';
 import { haptic, playVictorySound } from '../../lib/sound';
-import { cn } from '../../lib/utils';
+import { alpha, cn } from '../../lib/utils';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { ResilientGameImg } from '../ResilientGameImg';
 import { Button } from '../ui/Button';
@@ -34,11 +36,11 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 // ============================================================================
-// 1. FLIP 7 INTERACTIVO (Con soporte para imágenes personalizadas por carta única y opciones de Ajustes)
+// 1. FLIP 7 INTERACTIVO (Con ×3 elegible + robo carta a carta con botón + multi-sesión)
 // ============================================================================
 interface Flip7Card {
   uid: string;
-  slotKey: string; // p. ej. 'num-6', 'plus-4', 'mult2', 'shield', 'freeze', 'flip3'
+  slotKey: string;
   kind: 'num' | 'mult2' | 'plus' | 'shield' | 'freeze' | 'flip3';
   val: number;
   label: string;
@@ -85,6 +87,14 @@ interface Flip7PlayerBoard {
   hasShield: boolean;
 }
 
+/** Estado interactivo de la carta Flip Three (×3): primero elegir jugador objetivo, luego sacar 1 a 1 pulsando el botón. */
+interface Flip3ResolutionState {
+  drawerId: string;
+  targetId: string | null; // null = esperando que `drawerId` elija si se lo queda o se lo pasa a otro jugador activo
+  drawnSoFar: number; // 0, 1, 2 (hasta 3)
+  queuedDrawers: string[]; // por si durante las 3 cartas aparece otro ×3
+}
+
 function calcFlip7RoundPoints(board: Flip7PlayerBoard, bonus7 = 15): number {
   if (board.status === 'busted') return 0;
   const nums = board.cards.filter((c) => c.kind === 'num');
@@ -103,20 +113,23 @@ interface Flip7Session {
   deck: Flip7Card[];
   boards: Record<string, Flip7PlayerBoard>;
   turnIdx: number;
+  flip3State?: Flip3ResolutionState | null;
   recordInStats: boolean;
   soundOn: boolean;
 }
 
 export function Flip7ArcadeGame({
+  initialSessionId,
   customCover,
   onBackToLobby,
 }: {
+  initialSessionId?: string | null;
   customCover?: string | null;
   onBackToLobby: () => void;
 }) {
-  const savedInit = useMemo(() => loadArcadeSession<Flip7Session>('flip7'), []);
+  const [sessionId, setSessionId] = useState<string>(() => initialSessionId || createArcadeSessionId('flip7'));
+  const [savedList, setSavedList] = useState(() => listArcadeSessionsForGame('flip7'));
   const [phase, setPhase] = useState<'setup' | 'playing' | 'finished'>('setup');
-  const [hasSaved, setHasSaved] = useState(Boolean(savedInit));
 
   const [cfg, setCfg] = useState(() => loadArcadeGameConfig('flip7'));
   const [cardImgs, setCardImgs] = useState<Record<string, string>>(() => loadGameCardImages('flip7'));
@@ -140,6 +153,7 @@ export function Flip7ArcadeGame({
   const [deck, setDeck] = useState<Flip7Card[]>([]);
   const [boards, setBoards] = useState<Record<string, Flip7PlayerBoard>>({});
   const [turnIdx, setTurnIdx] = useState(0);
+  const [flip3State, setFlip3State] = useState<Flip3ResolutionState | null>(null);
   const [recordInStats, setRecordInStats] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [savedDone, setSavedDone] = useState(false);
@@ -152,9 +166,10 @@ export function Flip7ArcadeGame({
       'flip7',
       `Ronda ${roundNum} · Meta ${targetGoal} pts · Turno de ${seats[turnIdx]?.name ?? ''}`,
       seats.map((s) => s.name).join(', '),
-      { seats, totals, roundNum, deck, boards, turnIdx, recordInStats, soundOn },
+      { seats, totals, roundNum, deck, boards, turnIdx, flip3State, recordInStats, soundOn },
+      sessionId,
     );
-  }, [phase, seats, totals, roundNum, deck, boards, turnIdx, recordInStats, soundOn, targetGoal]);
+  }, [sessionId, phase, seats, totals, roundNum, deck, boards, turnIdx, flip3State, recordInStats, soundOn, targetGoal]);
 
   const ranking = useMemo(
     () => [...seats].map((s) => ({ seat: s, total: totals[s.id] ?? 0 })).sort((a, b) => b.total - a.total),
@@ -162,7 +177,8 @@ export function Flip7ArcadeGame({
   );
 
   function dealFreshRound(seatList: ArcadeSeat[], existingDeck?: Flip7Card[]) {
-    const d = existingDeck && existingDeck.length >= seatList.length * 3 ? [...existingDeck] : buildFlip7Deck(includeActions);
+    const d =
+      existingDeck && existingDeck.length >= seatList.length * 3 ? [...existingDeck] : buildFlip7Deck(includeActions);
     const nextBoards: Record<string, Flip7PlayerBoard> = {};
     for (const s of seatList) {
       let first = d.pop()!;
@@ -178,10 +194,12 @@ export function Flip7ArcadeGame({
     }
     setDeck(d);
     setBoards(nextBoards);
+    setFlip3State(null);
     setTurnIdx(0);
   }
 
   function startNew(c: { seats: ArcadeSeat[]; recordInStats: boolean; soundOn: boolean }) {
+    setSessionId(createArcadeSessionId('flip7'));
     const initTots: Record<string, number> = {};
     for (const s of c.seats) initTots[s.id] = 0;
     setSeats(c.seats);
@@ -194,6 +212,27 @@ export function Flip7ArcadeGame({
     setPhase('playing');
   }
 
+  function resumeFlip7(sid?: string) {
+    const env = loadArcadeSession<Flip7Session>('flip7', sid);
+    if (!env) return;
+    setSessionId(env.summary.sessionId);
+    setSeats(env.state.seats);
+    setTotals(env.state.totals);
+    setRoundNum(env.state.roundNum);
+    setDeck(env.state.deck);
+    setBoards(env.state.boards);
+    setTurnIdx(env.state.turnIdx);
+    setFlip3State(env.state.flip3State ?? null);
+    setRecordInStats(env.state.recordInStats);
+    setSoundOn(env.state.soundOn);
+    setPhase('playing');
+  }
+
+  useEffect(() => {
+    if (initialSessionId && phase === 'setup') resumeFlip7(initialSessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSessionId]);
+
   async function advanceOrCloseRound(
     nextBoards: Record<string, Flip7PlayerBoard>,
     nextDeck: Flip7Card[],
@@ -204,6 +243,7 @@ export function Flip7ArcadeGame({
       .filter((idx) => idx >= 0);
 
     if (forceEndFlip7 || activeIndices.length === 0) {
+      setFlip3State(null);
       const nextTots = { ...totals };
       for (const s of seats) {
         const b = nextBoards[s.id];
@@ -212,8 +252,8 @@ export function Flip7ArcadeGame({
       setTotals(nextTots);
 
       if (Object.values(nextTots).some((v) => v >= targetGoal)) {
-        clearArcadeSession('flip7');
-        setHasSaved(false);
+        clearArcadeSession('flip7', sessionId);
+        setSavedList(listArcadeSessionsForGame('flip7'));
         setPhase('finished');
         if (soundOn) playVictorySound();
         if (recordInStats) {
@@ -245,11 +285,17 @@ export function Flip7ArcadeGame({
     }
   }
 
-  function applyOneDrawToPlayer(
+  /** Roba exactamente 1 carta para `pid` y devuelve qué carta salió sin robar más de golpe. */
+  function drawSingleCardForPlayer(
     pid: string,
     curBoards: Record<string, Flip7PlayerBoard>,
     curDeck: Flip7Card[],
-  ): { nextBoards: Record<string, Flip7PlayerBoard>; nextDeck: Flip7Card[]; hitFlip7: boolean } {
+  ): {
+    nextBoards: Record<string, Flip7PlayerBoard>;
+    nextDeck: Flip7Card[];
+    drawn: Flip7Card;
+    hitFlip7: boolean;
+  } {
     const d = curDeck.length > 0 ? [...curDeck] : buildFlip7Deck(includeActions);
     const drawn = d.pop()!;
     const b = curBoards[pid];
@@ -276,7 +322,7 @@ export function Flip7ArcadeGame({
           toast.success(`🛡️ ¡El Escudo salvó a ${pName} del ${drawn.val} repetido!`);
         } else {
           nextB.status = 'busted';
-          toast.error(`💥 ${pName} sacó ${drawn.val} repetido (0 pts en esta ronda).`);
+          toast.error(`💥 ${pName} sacó ${drawn.val} repetido (explota con 0 pts).`);
         }
       } else {
         const uniqueCount = new Set([...prevNums, drawn.val]).size;
@@ -289,35 +335,111 @@ export function Flip7ArcadeGame({
     }
 
     copyBoards[pid] = nextB;
-    return { nextBoards: copyBoards, nextDeck: d, hitFlip7 };
+    return { nextBoards: copyBoards, nextDeck: d, drawn, hitFlip7 };
   }
 
+  /** Robo normal de turno ("Levantar carta") */
   function actionHit() {
-    if (!curSeat) return;
+    if (!curSeat || flip3State) return;
     const b = boards[curSeat.id];
     if (!b || b.status !== 'active') return;
     haptic(14);
     playSoftDiceOrCardSound(soundOn, 'card');
 
-    let res = applyOneDrawToPlayer(curSeat.id, boards, deck);
-    const lastDrawn = res.nextBoards[curSeat.id].cards[res.nextBoards[curSeat.id].cards.length - 1];
-
-    // Si salió Levanta 3 (flip3), roba hasta 3 cartas adicionales mientras siga vivo y no haya hecho Flip 7!
-    if (lastDrawn?.kind === 'flip3') {
-      toast.message(`×3 ¡Levanta 3! ${curSeat.name} destapa 3 cartas seguidas…`);
-      for (let k = 0; k < 3; k++) {
-        if (res.hitFlip7 || res.nextBoards[curSeat.id].status !== 'active') break;
-        res = applyOneDrawToPlayer(curSeat.id, res.nextBoards, res.nextDeck);
-      }
-    }
-
+    const res = drawSingleCardForPlayer(curSeat.id, boards, deck);
     setDeck(res.nextDeck);
     setBoards(res.nextBoards);
+
+    // Si salió ×3 (Flip Three), NO sacamos las 3 cartas de golpe: abrimos la elección de objetivo!
+    if (res.drawn.kind === 'flip3') {
+      toast.message(`×3 ¡Salió Flip Three! ${curSeat.name} elige quién tendrá que sacar 3 cartas una a una.`);
+      setFlip3State({
+        drawerId: curSeat.id,
+        targetId: null,
+        drawnSoFar: 0,
+        queuedDrawers: [],
+      });
+      return;
+    }
+
     void advanceOrCloseRound(res.nextBoards, res.nextDeck, res.hitFlip7);
   }
 
+  /** Paso 1 del ×3: elegir a qué jugador activo (uno mismo u otro jugador activo) asignarle el ×3 */
+  function chooseFlip3Target(targetPid: string) {
+    if (!flip3State) return;
+    haptic(12);
+    const targetName = seats.find((s) => s.id === targetPid)?.name ?? '';
+    const drawerName = seats.find((s) => s.id === flip3State.drawerId)?.name ?? '';
+    if (targetPid === flip3State.drawerId) {
+      toast.message(`×3 ${drawerName} decide quedarse el Levanta 3.`);
+    } else {
+      toast.message(`×3 ¡${drawerName} le pasa el Levanta 3 a ${targetName}!`);
+    }
+    setFlip3State({ ...flip3State, targetId: targetPid, drawnSoFar: 0 });
+  }
+
+  /** Paso 2 del ×3: pulsar el botón para sacar UNA sola carta (1 de 3, 2 de 3, 3 de 3) poco a poco */
+  function drawNextFlip3StepCard() {
+    if (!flip3State || !flip3State.targetId) return;
+    const targetId = flip3State.targetId;
+    const targetBoard = boards[targetId];
+    if (!targetBoard || targetBoard.status !== 'active') {
+      setFlip3State(null);
+      void advanceOrCloseRound(boards, deck);
+      return;
+    }
+
+    haptic(14);
+    playSoftDiceOrCardSound(soundOn, 'card');
+
+    const res = drawSingleCardForPlayer(targetId, boards, deck);
+    setDeck(res.nextDeck);
+    setBoards(res.nextBoards);
+
+    if (res.hitFlip7) {
+      setFlip3State(null);
+      void advanceOrCloseRound(res.nextBoards, res.nextDeck, true);
+      return;
+    }
+
+    // Si durante las 3 cartas sale otro ×3, lo ponemos en cola para elegir objetivo en cuanto acaben estas 3 cartas
+    const nextQueue =
+      res.drawn.kind === 'flip3' ? [...flip3State.queuedDrawers, targetId] : flip3State.queuedDrawers;
+    if (res.drawn.kind === 'flip3') {
+      toast.message('×3 ¡Otro Flip Three! Se resolverá justo al terminar este.');
+    }
+
+    const nextCount = flip3State.drawnSoFar + 1;
+    const targetStillActive = res.nextBoards[targetId]?.status === 'active';
+
+    // Si ya sacó las 3 cartas o el jugador objetivo explotó / quedó congelado:
+    if (nextCount >= 3 || !targetStillActive) {
+      const nextQueuedOwner = nextQueue.find((pid) => res.nextBoards[pid]?.status === 'active');
+      const anyActiveLeft = seats.some((s) => res.nextBoards[s.id]?.status === 'active');
+      if (nextQueuedOwner && anyActiveLeft) {
+        setFlip3State({
+          drawerId: nextQueuedOwner,
+          targetId: null,
+          drawnSoFar: 0,
+          queuedDrawers: nextQueue.filter((x) => x !== nextQueuedOwner),
+        });
+        return;
+      }
+      setFlip3State(null);
+      void advanceOrCloseRound(res.nextBoards, res.nextDeck, false);
+      return;
+    }
+
+    setFlip3State({
+      ...flip3State,
+      drawnSoFar: nextCount,
+      queuedDrawers: nextQueue,
+    });
+  }
+
   function actionStand() {
-    if (!curSeat) return;
+    if (!curSeat || flip3State) return;
     const b = boards[curSeat.id];
     if (!b || b.status !== 'active') return;
     haptic(12);
@@ -326,8 +448,53 @@ export function Flip7ArcadeGame({
     void advanceOrCloseRound(nextBoards, deck);
   }
 
+  // Automatización CPU (incluyendo elección inteligente de objetivo cuando la CPU saca ×3, pero dejando siempre el botón manual cuando hay humano implicado!)
   useEffect(() => {
-    if (phase !== 'playing' || !curSeat?.isCpu) return;
+    if (phase !== 'playing') return;
+
+    // Caso 1: Hay un ×3 activo
+    if (flip3State) {
+      const drawerSeat = seats.find((s) => s.id === flip3State.drawerId);
+      // 1a) Si la CPU sacó el ×3 y aún no ha elegido objetivo: elige automáticamente a quién lanzárselo
+      if (flip3State.targetId === null && drawerSeat?.isCpu) {
+        const t = setTimeout(() => {
+          const activeSeats = seats.filter((s) => boards[s.id]?.status === 'active');
+          const selfBoard = boards[drawerSeat.id];
+          const selfNums = selfBoard?.cards.filter((c) => c.kind === 'num') ?? [];
+          const activeRivals = activeSeats.filter((s) => s.id !== drawerSeat.id);
+
+          // Si la CPU tiene 0-1 cartas bajas o tiene Escudo, se lo queda para sumar puntos; si tiene riesgo, se lo lanza al rival con más puntos/riesgo!
+          if ((selfBoard?.hasShield || selfNums.length <= 1) && activeRivals.length === 0) {
+            chooseFlip3Target(drawerSeat.id);
+          } else if (!selfBoard?.hasShield && selfNums.length >= 2 && activeRivals.length > 0) {
+            const victim = [...activeRivals].sort(
+              (a, b) => (totals[b.id] ?? 0) - (totals[a.id] ?? 0),
+            )[0];
+            chooseFlip3Target(victim.id);
+          } else if (activeRivals.length > 0 && Math.random() < 0.7) {
+            chooseFlip3Target(activeRivals[0].id);
+          } else {
+            chooseFlip3Target(drawerSeat.id);
+          }
+        }, 850);
+        return () => clearTimeout(t);
+      }
+
+      // 1b) Si TANTO quien sacó el ×3 COMO quien recibe las 3 cartas son CPUs (y no hay humanos implicados en esa acción),
+      // avanza carta a carta cada 950ms; pero si el jugador que sacó el ×3 o el que lo recibe es HUMANO, espera SIEMPRE a que pulse el botón «Sacar carta X de 3»!
+      if (flip3State.targetId !== null) {
+        const targetSeat = seats.find((s) => s.id === flip3State.targetId);
+        const humanInvolved = !drawerSeat?.isCpu || !targetSeat?.isCpu;
+        if (!humanInvolved) {
+          const t = setTimeout(() => drawNextFlip3StepCard(), 950);
+          return () => clearTimeout(t);
+        }
+      }
+      return;
+    }
+
+    // Caso 2: Turno normal de una CPU
+    if (!curSeat?.isCpu) return;
     const b = boards[curSeat.id];
     if (!b || b.status !== 'active') return;
 
@@ -341,47 +508,38 @@ export function Flip7ArcadeGame({
 
       if (shouldStand) actionStand();
       else actionHit();
-    }, 780);
+    }, 820);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, curSeat?.id, turnIdx, boards]);
+  }, [phase, curSeat?.id, turnIdx, boards, flip3State]);
 
   if (phase === 'setup') {
-    const saved = hasSaved ? loadArcadeSession<Flip7Session>('flip7')?.summary ?? null : null;
     return (
       <ArcadeMatchSetupCard
         gameId="flip7"
         customCover={customCover}
-        savedSummary={saved}
+        savedSessionsList={savedList}
         maxPlayers={8}
         onBackToLobby={onBackToLobby}
-        onResumeSaved={() => {
-          const env = loadArcadeSession<Flip7Session>('flip7');
-          if (!env) return;
-          setSeats(env.state.seats);
-          setTotals(env.state.totals);
-          setRoundNum(env.state.roundNum);
-          setDeck(env.state.deck);
-          setBoards(env.state.boards);
-          setTurnIdx(env.state.turnIdx);
-          setRecordInStats(env.state.recordInStats);
-          setSoundOn(env.state.soundOn);
-          setPhase('playing');
-        }}
-        onDiscardSaved={() => {
-          clearArcadeSession('flip7');
-          setHasSaved(false);
+        onResumeSaved={(sid) => resumeFlip7(sid)}
+        onDiscardSaved={(sid) => {
+          clearArcadeSession('flip7', sid);
+          setSavedList(listArcadeSessionsForGame('flip7'));
         }}
         onStartNew={startNew}
         rulesHighlight={
           <p>
-            <b>Meta actual: {targetGoal} pts · Bono Flip 7: +{flip7Bonus} pts.</b> Puedes personalizar tus propias fotos
-            para cada carta única (0 al 12, Escudo, ×2, Freeze, Levanta 3) en <b>Ajustes y Cartas</b>.
+            <b>Meta actual: {targetGoal} pts · Bono Flip 7: +{flip7Bonus} pts.</b> Cuando sale <b>×3 (Flip Three)</b>,
+            eliges si te lo quedas o se lo pasas a otro jugador activo y se va sacando carta a carta pulsando el botón.
           </p>
         }
       />
     );
   }
+
+  const activeTargetsForFlip3 = seats.filter((s) => boards[s.id]?.status === 'active');
+  const flip3Drawer = flip3State ? seats.find((s) => s.id === flip3State.drawerId) : null;
+  const flip3Target = flip3State?.targetId ? seats.find((s) => s.id === flip3State.targetId) : null;
 
   return (
     <div className="space-y-4">
@@ -393,7 +551,7 @@ export function Flip7ArcadeGame({
         onToggleSound={() => setSoundOn((s) => !s)}
         onBackToLobby={onBackToLobby}
         onRestartSetup={() => {
-          setHasSaved(Boolean(loadArcadeSession('flip7')));
+          setSavedList(listArcadeSessionsForGame('flip7'));
           setPhase('setup');
         }}
       />
@@ -410,41 +568,116 @@ export function Flip7ArcadeGame({
 
       {phase === 'playing' && curSeat && (
         <div className="space-y-4">
-          <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="flex items-center gap-2.5">
-              <PlayerAvatar avatar={curSeat.avatar} color={curSeat.color} size="md" />
-              <div>
-                <p className="font-extrabold text-zinc-50">Turno de {curSeat.name}</p>
-                <p className="text-xs text-zinc-400">
-                  En mesa ahora:{' '}
-                  <b className="font-mono text-emerald-300">
-                    +{calcFlip7RoundPoints(boards[curSeat.id] ?? { cards: [], status: 'active', hasShield: false }, flip7Bonus)} pts
-                  </b>{' '}
-                  · Mazo: {deck.length} cartas
-                </p>
-              </div>
-            </div>
+          {/* PANEL ESPECIAL CUANDO SALE CARTA ×3 (FLIP THREE): ELEGIR OBJETIVO Y SACAR CARTA A CARTA CON BOTÓN */}
+          {flip3State ? (
+            <div className="card space-y-3 border-2 border-pink-500/70 bg-pink-500/12 p-4 shadow-lg">
+              {flip3State.targetId === null ? (
+                <>
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex size-9 items-center justify-center rounded-xl bg-pink-600 font-mono text-sm font-black text-white">
+                      ×3
+                    </span>
+                    <div>
+                      <p className="text-sm font-extrabold text-zinc-50">
+                        ¡{flip3Drawer?.name} ha sacado Flip Three (×3)!
+                      </p>
+                      <p className="text-xs text-pink-200">
+                        {flip3Drawer?.isCpu
+                          ? `${flip3Drawer.name} está eligiendo a quién lanzarle las 3 cartas…`
+                          : 'Elige si te quedas las 3 cartas tú o si se las pasas a otro jugador activo:'}
+                      </p>
+                    </div>
+                  </div>
 
-            {curSeat.isCpu ? (
-              <span className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-bold text-cyan-200">
-                <Bot className="size-4 animate-bounce" /> {curSeat.name} decide si levantar carta…
-              </span>
-            ) : (
-              <div className="flex gap-2">
-                <Button className="h-11 bg-pink-600 px-5 hover:bg-pink-500" onClick={actionHit}>
-                  <Layers className="size-4" /> Levantar carta
-                </Button>
-                <Button variant="secondary" className="h-11 px-5" onClick={actionStand}>
-                  <Hand className="size-4 text-emerald-400" /> Plantarse
-                </Button>
+                  {!flip3Drawer?.isCpu && (
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {activeTargetsForFlip3.map((cand) => {
+                        const isSelf = cand.id === flip3Drawer?.id;
+                        return (
+                          <button
+                            key={cand.id}
+                            type="button"
+                            onClick={() => chooseFlip3Target(cand.id)}
+                            className="inline-flex h-11 items-center gap-2 rounded-2xl border-2 px-3.5 text-xs font-extrabold text-white shadow transition-transform hover:scale-[1.02] active:scale-95"
+                            style={{
+                              borderColor: cand.color,
+                              background: alpha(cand.color, 0.25),
+                            }}
+                          >
+                            <Target className="size-4" style={{ color: cand.color }} />
+                            <span>
+                              {isSelf ? `Quedármelo yo (${cand.name})` : `Pasárselo a ${cand.name}`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex size-10 items-center justify-center rounded-xl bg-pink-600 font-mono text-base font-black text-white shadow">
+                      ×3
+                    </span>
+                    <div>
+                      <p className="text-sm font-extrabold text-zinc-50">
+                        Flip Three activo sobre <span style={{ color: flip3Target?.color }}>{flip3Target?.name}</span>
+                      </p>
+                      <p className="text-xs text-pink-200">
+                        Progreso: <b>{flip3State.drawnSoFar} de 3</b> cartas sacadas · Ve pulsando para sacar cada carta
+                      </p>
+                    </div>
+                  </div>
+
+                  <Button
+                    className="h-12 bg-pink-600 px-6 text-sm font-extrabold text-white shadow-md hover:bg-pink-500 sm:text-base"
+                    onClick={drawNextFlip3StepCard}
+                  >
+                    <Layers className="size-4" /> Sacar carta {flip3State.drawnSoFar + 1} de 3 para {flip3Target?.name}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            /* Controles normales del turno */
+            <div className="card flex flex-wrap items-center justify-between gap-3 p-4">
+              <div className="flex items-center gap-2.5">
+                <PlayerAvatar avatar={curSeat.avatar} color={curSeat.color} size="md" />
+                <div>
+                  <p className="font-extrabold text-zinc-50">Turno de {curSeat.name}</p>
+                  <p className="text-xs text-zinc-400">
+                    En mesa ahora:{' '}
+                    <b className="font-mono text-emerald-300">
+                      +{calcFlip7RoundPoints(boards[curSeat.id] ?? { cards: [], status: 'active', hasShield: false }, flip7Bonus)} pts
+                    </b>{' '}
+                    · Mazo: {deck.length} cartas
+                  </p>
+                </div>
               </div>
-            )}
-          </div>
+
+              {curSeat.isCpu ? (
+                <span className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2 text-xs font-bold text-cyan-200">
+                  <Bot className="size-4 animate-bounce" /> {curSeat.name} decide si levantar carta…
+                </span>
+              ) : (
+                <div className="flex gap-2">
+                  <Button className="h-11 bg-pink-600 px-5 hover:bg-pink-500" onClick={actionHit}>
+                    <Layers className="size-4" /> Levantar carta
+                  </Button>
+                  <Button variant="secondary" className="h-11 px-5" onClick={actionStand}>
+                    <Hand className="size-4 text-emerald-400" /> Plantarse
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {seats.map((s, idx) => {
               const b = boards[s.id] ?? { cards: [], status: 'active', hasShield: false };
-              const isTurn = idx === turnIdx && b.status === 'active';
+              const isFlip3Target = flip3State?.targetId === s.id;
+              const isTurn = isFlip3Target || (!flip3State && idx === turnIdx && b.status === 'active');
               const roundPts = calcFlip7RoundPoints(b, flip7Bonus);
               const uniqueNums = new Set(b.cards.filter((c) => c.kind === 'num').map((c) => c.val)).size;
 
@@ -498,7 +731,8 @@ export function Flip7ArcadeGame({
 
                   <div className="flex min-h-[76px] flex-wrap gap-1.5">
                     {b.cards.map((c) => {
-                      const slotKey = c.slotKey || (c.kind === 'num' ? `num-${c.val}` : c.kind === 'plus' ? `plus-${c.val}` : c.kind);
+                      const slotKey =
+                        c.slotKey || (c.kind === 'num' ? `num-${c.val}` : c.kind === 'plus' ? `plus-${c.val}` : c.kind);
                       const customImg = cardImgs[slotKey];
                       return (
                         <motion.div
@@ -539,7 +773,7 @@ export function Flip7ArcadeGame({
 }
 
 // ============================================================================
-// 2. SKYJO INTERACTIVO · MATRIZ 3×4 (Con imágenes personalizadas por valor -2..12 y reverso)
+// 2. SKYJO INTERACTIVO · MATRIZ 3×4 (Con multi-sesión + sonido de naipe en cada acción)
 // ============================================================================
 interface SkyjoCell {
   val: number;
@@ -598,15 +832,17 @@ interface SkyjoSession {
 }
 
 export function SkyjoArcadeGame({
+  initialSessionId,
   customCover,
   onBackToLobby,
 }: {
+  initialSessionId?: string | null;
   customCover?: string | null;
   onBackToLobby: () => void;
 }) {
-  const savedInit = useMemo(() => loadArcadeSession<SkyjoSession>('skyjo'), []);
+  const [sessionId, setSessionId] = useState<string>(() => initialSessionId || createArcadeSessionId('skyjo'));
+  const [savedList, setSavedList] = useState(() => listArcadeSessionsForGame('skyjo'));
   const [phase, setPhase] = useState<'setup' | 'playing' | 'finished'>('setup');
-  const [hasSaved, setHasSaved] = useState(Boolean(savedInit));
 
   const [cfg, setCfg] = useState(() => loadArcadeGameConfig('skyjo'));
   const [cardImgs, setCardImgs] = useState<Record<string, string>>(() => loadGameCardImages('skyjo'));
@@ -656,10 +892,12 @@ export function SkyjoArcadeGame({
         recordInStats,
         soundOn,
       },
+      sessionId,
     );
-  }, [phase, seats, grids, deck, discardTop, drawnCard, mustFlipAfterDiscard, turnIdx, closingSeatId, recordInStats, soundOn]);
+  }, [sessionId, phase, seats, grids, deck, discardTop, drawnCard, mustFlipAfterDiscard, turnIdx, closingSeatId, recordInStats, soundOn]);
 
   function startNew(c: { seats: ArcadeSeat[]; recordInStats: boolean; soundOn: boolean }) {
+    setSessionId(createArcadeSessionId('skyjo'));
     const d = buildSkyjoDeck();
     const gMap: Record<string, SkyjoCell[]> = {};
     for (const s of c.seats) {
@@ -682,6 +920,28 @@ export function SkyjoArcadeGame({
     setSavedDone(false);
     setPhase('playing');
   }
+
+  function resumeSkyjo(sid?: string) {
+    const env = loadArcadeSession<SkyjoSession>('skyjo', sid);
+    if (!env) return;
+    setSessionId(env.summary.sessionId);
+    setSeats(env.state.seats);
+    setGrids(env.state.grids);
+    setDeck(env.state.deck);
+    setDiscardTop(env.state.discardTop);
+    setDrawnCard(env.state.drawnCard);
+    setMustFlipAfterDiscard(env.state.mustFlipAfterDiscard);
+    setTurnIdx(env.state.turnIdx);
+    setClosingSeatId(env.state.closingSeatId);
+    setRecordInStats(env.state.recordInStats);
+    setSoundOn(env.state.soundOn);
+    setPhase('playing');
+  }
+
+  useEffect(() => {
+    if (initialSessionId && phase === 'setup') resumeSkyjo(initialSessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSessionId]);
 
   async function finishTurnWithGrid(seatId: string, updatedGrid: SkyjoCell[], newDiscard: number, nextDeck: number[]) {
     const { cleaned, eliminatedCol } = checkSkyjoColumns(updatedGrid, elimCols);
@@ -723,8 +983,8 @@ export function SkyjoArcadeGame({
 
       setGrids(revealedAll);
       setFinalScores(rawSums);
-      clearArcadeSession('skyjo');
-      setHasSaved(false);
+      clearArcadeSession('skyjo', sessionId);
+      setSavedList(listArcadeSessionsForGame('skyjo'));
       setPhase('finished');
       if (soundOn) playVictorySound();
 
@@ -767,6 +1027,7 @@ export function SkyjoArcadeGame({
       return toast.message('Ya no te quedan cartas boca abajo; intercámbiala por una de tu matriz.');
     }
     haptic(10);
+    playSoftDiceOrCardSound(soundOn, 'card');
     setDiscardTop(drawnCard);
     setDrawnCard(null);
     setMustFlipAfterDiscard(true);
@@ -780,6 +1041,7 @@ export function SkyjoArcadeGame({
 
     if (drawnCard !== null) {
       haptic(14);
+      playSoftDiceOrCardSound(soundOn, 'card');
       const nextG = g.map((c, idx) => (idx === cellIdx ? { val: drawnCard, faceUp: true, removed: false } : c));
       void finishTurnWithGrid(curSeat.id, nextG, cell.val, deck);
       return;
@@ -787,6 +1049,7 @@ export function SkyjoArcadeGame({
 
     if (mustFlipAfterDiscard && !cell.faceUp) {
       haptic(14);
+      playSoftDiceOrCardSound(soundOn, 'card');
       const nextG = g.map((c, idx) => (idx === cellIdx ? { ...c, faceUp: true } : c));
       void finishTurnWithGrid(curSeat.id, nextG, discardTop, deck);
     }
@@ -844,32 +1107,17 @@ export function SkyjoArcadeGame({
   );
 
   if (phase === 'setup') {
-    const saved = hasSaved ? loadArcadeSession<SkyjoSession>('skyjo')?.summary ?? null : null;
     return (
       <ArcadeMatchSetupCard
         gameId="skyjo"
         customCover={customCover}
-        savedSummary={saved}
+        savedSessionsList={savedList}
         maxPlayers={4}
         onBackToLobby={onBackToLobby}
-        onResumeSaved={() => {
-          const env = loadArcadeSession<SkyjoSession>('skyjo');
-          if (!env) return;
-          setSeats(env.state.seats);
-          setGrids(env.state.grids);
-          setDeck(env.state.deck);
-          setDiscardTop(env.state.discardTop);
-          setDrawnCard(env.state.drawnCard);
-          setMustFlipAfterDiscard(env.state.mustFlipAfterDiscard);
-          setTurnIdx(env.state.turnIdx);
-          setClosingSeatId(env.state.closingSeatId);
-          setRecordInStats(env.state.recordInStats);
-          setSoundOn(env.state.soundOn);
-          setPhase('playing');
-        }}
-        onDiscardSaved={() => {
-          clearArcadeSession('skyjo');
-          setHasSaved(false);
+        onResumeSaved={(sid) => resumeSkyjo(sid)}
+        onDiscardSaved={(sid) => {
+          clearArcadeSession('skyjo', sid);
+          setSavedList(listArcadeSessionsForGame('skyjo'));
         }}
         onStartNew={startNew}
         rulesHighlight={
@@ -900,7 +1148,7 @@ export function SkyjoArcadeGame({
         onToggleSound={() => setSoundOn((s) => !s)}
         onBackToLobby={onBackToLobby}
         onRestartSetup={() => {
-          setHasSaved(Boolean(loadArcadeSession('skyjo')));
+          setSavedList(listArcadeSessionsForGame('skyjo'));
           setPhase('setup');
         }}
       />
@@ -1068,7 +1316,7 @@ export function SkyjoArcadeGame({
 }
 
 // ============================================================================
-// 3. SIETE Y MEDIA PARTY (Con soporte para imágenes personalizadas de las 40 cartas españolas)
+// 3. SIETE Y MEDIA PARTY (Con multi-sesión + sonido realista de naipe)
 // ============================================================================
 interface SpanishCard {
   uid: string;
@@ -1124,15 +1372,17 @@ interface SieteSession {
 }
 
 export function SieteMediaArcadeGame({
+  initialSessionId,
   customCover,
   onBackToLobby,
 }: {
+  initialSessionId?: string | null;
   customCover?: string | null;
   onBackToLobby: () => void;
 }) {
-  const savedInit = useMemo(() => loadArcadeSession<SieteSession>('siete_media'), []);
+  const [sessionId, setSessionId] = useState<string>(() => initialSessionId || createArcadeSessionId('siete_media'));
+  const [savedList, setSavedList] = useState(() => listArcadeSessionsForGame('siete_media'));
   const [phase, setPhase] = useState<'setup' | 'playing' | 'finished'>('setup');
-  const [hasSaved, setHasSaved] = useState(Boolean(savedInit));
 
   const [cfg, setCfg] = useState(() => loadArcadeGameConfig('siete_media'));
   const [cardImgs, setCardImgs] = useState<Record<string, string>>(() => loadGameCardImages('siete_media'));
@@ -1169,8 +1419,9 @@ export function SieteMediaArcadeGame({
       `Mano ${roundNum} de ${totalHands} · Turno de ${seats[turnIdx]?.name ?? ''}`,
       seats.map((s) => s.name).join(', '),
       { seats, totals, roundNum, deck, hands, turnIdx, recordInStats, soundOn },
+      sessionId,
     );
-  }, [phase, seats, totals, roundNum, deck, hands, turnIdx, recordInStats, soundOn, totalHands]);
+  }, [sessionId, phase, seats, totals, roundNum, deck, hands, turnIdx, recordInStats, soundOn, totalHands]);
 
   const ranking = useMemo(
     () => [...seats].map((s) => ({ seat: s, total: totals[s.id] ?? 0 })).sort((a, b) => b.total - a.total),
@@ -1193,6 +1444,7 @@ export function SieteMediaArcadeGame({
   }
 
   function startNew(c: { seats: ArcadeSeat[]; recordInStats: boolean; soundOn: boolean }) {
+    setSessionId(createArcadeSessionId('siete_media'));
     const init: Record<string, number> = {};
     for (const s of c.seats) init[s.id] = 0;
     setSeats(c.seats);
@@ -1204,6 +1456,26 @@ export function SieteMediaArcadeGame({
     dealRound(c.seats);
     setPhase('playing');
   }
+
+  function resumeSiete(sid?: string) {
+    const env = loadArcadeSession<SieteSession>('siete_media', sid);
+    if (!env) return;
+    setSessionId(env.summary.sessionId);
+    setSeats(env.state.seats);
+    setTotals(env.state.totals);
+    setRoundNum(env.state.roundNum);
+    setDeck(env.state.deck);
+    setHands(env.state.hands);
+    setTurnIdx(env.state.turnIdx);
+    setRecordInStats(env.state.recordInStats);
+    setSoundOn(env.state.soundOn);
+    setPhase('playing');
+  }
+
+  useEffect(() => {
+    if (initialSessionId && phase === 'setup') resumeSiete(initialSessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSessionId]);
 
   async function nextOrSettleRound(nextHands: Record<string, SieteHand>) {
     if (turnIdx + 1 < seats.length) {
@@ -1229,8 +1501,8 @@ export function SieteMediaArcadeGame({
     setTotals(nextTots);
 
     if (roundNum >= totalHands) {
-      clearArcadeSession('siete_media');
-      setHasSaved(false);
+      clearArcadeSession('siete_media', sessionId);
+      setSavedList(listArcadeSessionsForGame('siete_media'));
       setPhase('finished');
       if (soundOn) playVictorySound();
       if (recordInStats) {
@@ -1300,30 +1572,17 @@ export function SieteMediaArcadeGame({
   }, [phase, curSeat?.id, turnIdx, hands]);
 
   if (phase === 'setup') {
-    const saved = hasSaved ? loadArcadeSession<SieteSession>('siete_media')?.summary ?? null : null;
     return (
       <ArcadeMatchSetupCard
         gameId="siete_media"
         customCover={customCover}
-        savedSummary={saved}
+        savedSessionsList={savedList}
         maxPlayers={6}
         onBackToLobby={onBackToLobby}
-        onResumeSaved={() => {
-          const env = loadArcadeSession<SieteSession>('siete_media');
-          if (!env) return;
-          setSeats(env.state.seats);
-          setTotals(env.state.totals);
-          setRoundNum(env.state.roundNum);
-          setDeck(env.state.deck);
-          setHands(env.state.hands);
-          setTurnIdx(env.state.turnIdx);
-          setRecordInStats(env.state.recordInStats);
-          setSoundOn(env.state.soundOn);
-          setPhase('playing');
-        }}
-        onDiscardSaved={() => {
-          clearArcadeSession('siete_media');
-          setHasSaved(false);
+        onResumeSaved={(sid) => resumeSiete(sid)}
+        onDiscardSaved={(sid) => {
+          clearArcadeSession('siete_media', sid);
+          setSavedList(listArcadeSessionsForGame('siete_media'));
         }}
         onStartNew={startNew}
         rulesHighlight={
@@ -1346,7 +1605,7 @@ export function SieteMediaArcadeGame({
         onToggleSound={() => setSoundOn((s) => !s)}
         onBackToLobby={onBackToLobby}
         onRestartSetup={() => {
-          setHasSaved(Boolean(loadArcadeSession('siete_media')));
+          setSavedList(listArcadeSessionsForGame('siete_media'));
           setPhase('setup');
         }}
       />

@@ -34,7 +34,7 @@ import { useConfirm } from '../components/ui/Confirm';
 import { Tabs } from '../components/ui/Segmented';
 import { keys, useInvalidate, useMatches, usePlayers } from '../hooks/queries';
 import { api } from '../lib/api';
-import { useEditRemainingMinutes, useViewOnlyMode } from '../lib/editLock';
+import { useAutoViewOnlyMinutes, useEditRemainingMinutes, useViewOnlyMode } from '../lib/editLock';
 import { getBackup } from '../lib/local/backup';
 import { undoRecentAppChange } from '../lib/local/localApi';
 import type { Player } from '../lib/types';
@@ -71,6 +71,7 @@ const VALID_TABS: Tab[] = [
 
 function ViewModeAndUndoDeck() {
   const [viewOnly, setViewOnly] = useViewOnlyMode();
+  const [autoLockMins, setAutoLockMins] = useAutoViewOnlyMinutes();
   const remainingMin = useEditRemainingMinutes();
   const undoItems = useUndoSummaries();
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -132,10 +133,64 @@ function ViewModeAndUndoDeck() {
             <p className="mt-1 text-xs leading-relaxed text-zinc-300">
               {viewOnly
                 ? 'La edición está desactivada en toda la app: puedes consultar fichas, crear y jugar partidas o entrar al Salón sin riesgo de borrar ni modificar nada.'
-                : `Puedes editar fichas, cartas, jugadores y ajustes. Tras 15 min sin hacer modificaciones cambiará solo a Modo Visualización (quedan ~${remainingMin} min).`}
+                : autoLockMins > 0 && remainingMin !== null
+                  ? `Puedes editar fichas, cartas, jugadores y ajustes. Pasará solo a Modo Visualización tras ${autoLockMins} min sin cambios (quedan ~${remainingMin} min).`
+                  : 'Puedes editar fichas, cartas, jugadores y ajustes (cambio automático desactivado: solo manual).'}
             </p>
           </div>
         </div>
+
+        {!viewOnly && (
+          <div className="rounded-2xl border border-line bg-surface-2/45 p-2.5 text-xs">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="font-bold text-zinc-200">Auto-activar Modo Visualización tras inactividad:</span>
+              <div className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min={0}
+                  max={1440}
+                  aria-label="Minutos personalizados"
+                  value={autoLockMins}
+                  onChange={(e) => setAutoLockMins(Math.max(0, Number(e.target.value) || 0))}
+                  className="field h-7 w-16 px-2 text-right font-mono text-xs"
+                />
+                <span className="text-[11px] text-zinc-400">min</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  [5, '5 min'],
+                  [15, '15 min'],
+                  [30, '30 min'],
+                  [60, '1 h'],
+                  [0, 'Nunca'],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => {
+                    setAutoLockMins(val);
+                    toast.success(
+                      val === 0
+                        ? 'Bloqueo automático desactivado (solo manual)'
+                        : `Modo Visualización automático fijado en ${label}`,
+                    );
+                  }}
+                  className={cn(
+                    'rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors',
+                    autoLockMins === val
+                      ? 'border-violet-400 bg-violet-600 text-white'
+                      : 'border-line bg-surface text-zinc-300 hover:bg-surface-3',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <Button
           type="button"

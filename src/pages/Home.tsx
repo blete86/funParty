@@ -127,7 +127,7 @@ export default function Home() {
                         <p className="mt-0.5 truncate text-xs text-zinc-400">
                           Ronda {m.current_round} · Turno de <b>{turn?.name ?? '—'}</b> · Lidera {joinNames(leaders)}
                         </p>
-                        <div className="mt-2 flex -space-x-1.5">
+                        <div className="mt-2 flex flex-wrap gap-1.5">
                           {m.players.map((p) => (
                             <PlayerAvatar key={p.id} avatar={p.avatar} color={p.color} size="sm" />
                           ))}
@@ -225,7 +225,7 @@ export default function Home() {
                       <p className="truncate text-[13px] text-zinc-400">
                         Ronda {m.current_round} · Turno de {turn?.name ?? '—'} · Lidera {joinNames(leaders)}
                       </p>
-                      <div className="mt-1.5 flex -space-x-1.5">
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {m.players.map((p) => (
                           <PlayerAvatar key={p.id} avatar={p.avatar} color={p.color} size="sm" />
                         ))}

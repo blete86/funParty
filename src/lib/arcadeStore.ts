@@ -173,7 +173,7 @@ export const ARCADE_GAMES: readonly ArcadeGameMeta[] = [
       howToPlay: [
         'En tu turno eliges entre «Levantar carta» del mazo o «Plantarte» para asegurar los puntos que tienes delante.',
         'Si levantas un número que YA tienes en tu mesa, explotas y ganas 0 puntos en esa ronda (salvo que tengas un Escudo Segunda Oportunidad 🛡️, que descarta el duplicado y te salva).',
-        'Si sale ❄️ Freeze (Congelar), planta inmediatamente a un rival activo (o a ti si quedas solo). Si sale Levanta 3, destapas hasta 3 cartas seguidas.',
+        'Si sale ❄️ Freeze (Congelar), planta inmediatamente a un rival activo (o a ti si quedas solo). Si sale ×3 (Flip Three), decides si quedártelo tú o pasárselo a otro jugador activo, y se van sacando las 3 cartas una a una pulsando el botón.',
         'Si logras reunir 7 números distintos sin explotar, haces ¡FLIP 7!, cierras la ronda en el acto y ganas +15 puntos extra.',
       ],
       scoring: [
@@ -499,6 +499,7 @@ export async function hydrateArcadeCoversFromDb(): Promise<void> {
 }
 
 export interface SavedArcadeSessionSummary {
+  sessionId: string;
   gameId: ArcadeGameId;
   savedAt: string;
   label: string;
@@ -510,49 +511,138 @@ export interface SavedArcadeSessionEnvelope<T = unknown> {
   state: T;
 }
 
-export function saveArcadeSession<T>(gameId: ArcadeGameId, label: string, playersText: string, state: T): void {
+const MULTI_SESSIONS_KEY = 'funparty.arcade.sessions_multi.v2';
+let v1SessionsMigrated = false;
+
+export function createArcadeSessionId(gameId: ArcadeGameId): string {
+  return `sess-${gameId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function readAllMultiSessionsRaw(): Record<string, SavedArcadeSessionEnvelope<unknown>> {
+  const map: Record<string, SavedArcadeSessionEnvelope<unknown>> = {};
   try {
-    const env: SavedArcadeSessionEnvelope<T> = {
-      summary: {
-        gameId,
-        savedAt: new Date().toISOString(),
-        label,
-        playersText,
-      },
-      state,
-    };
-    localStorage.setItem(SESSION_PREFIX + gameId, JSON.stringify(env));
+    const raw = localStorage.getItem(MULTI_SESSIONS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, SavedArcadeSessionEnvelope<unknown>>;
+      if (parsed && typeof parsed === 'object') {
+        Object.assign(map, parsed);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // Migrar cualquier partida en curso guardada con el formato v1 anterior para no perderla
+  if (!v1SessionsMigrated) {
+    v1SessionsMigrated = true;
+    let dirty = false;
+    try {
+      for (const g of ARCADE_GAMES) {
+        const legacyRaw = localStorage.getItem(SESSION_PREFIX + g.id);
+        if (!legacyRaw) continue;
+        const legacyParsed = JSON.parse(legacyRaw) as {
+          summary?: { gameId: ArcadeGameId; savedAt?: string; label?: string; playersText?: string };
+          state?: unknown;
+        };
+        if (legacyParsed?.state && legacyParsed?.summary) {
+          const sid = `sess-${g.id}-migrated`;
+          if (!map[sid]) {
+            map[sid] = {
+              summary: {
+                sessionId: sid,
+                gameId: g.id,
+                savedAt: legacyParsed.summary.savedAt || new Date().toISOString(),
+                label: legacyParsed.summary.label || 'Partida en curso',
+                playersText: legacyParsed.summary.playersText || '',
+              },
+              state: legacyParsed.state,
+            };
+            dirty = true;
+          }
+        }
+        localStorage.removeItem(SESSION_PREFIX + g.id);
+      }
+      if (dirty) {
+        localStorage.setItem(MULTI_SESSIONS_KEY, JSON.stringify(map));
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return map;
+}
+
+function writeAllMultiSessionsRaw(map: Record<string, SavedArcadeSessionEnvelope<unknown>>): void {
+  try {
+    localStorage.setItem(MULTI_SESSIONS_KEY, JSON.stringify(map));
   } catch {
     // ignore quota
   }
 }
 
-export function loadArcadeSession<T>(gameId: ArcadeGameId): SavedArcadeSessionEnvelope<T> | null {
-  try {
-    const raw = localStorage.getItem(SESSION_PREFIX + gameId);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SavedArcadeSessionEnvelope<T>;
-    return parsed && parsed.state ? parsed : null;
-  } catch {
-    return null;
-  }
+export function saveArcadeSession<T>(
+  gameId: ArcadeGameId,
+  label: string,
+  playersText: string,
+  state: T,
+  sessionId?: string,
+): string {
+  const sid = sessionId || createArcadeSessionId(gameId);
+  const all = readAllMultiSessionsRaw();
+  all[sid] = {
+    summary: {
+      sessionId: sid,
+      gameId,
+      savedAt: new Date().toISOString(),
+      label,
+      playersText,
+    },
+    state,
+  };
+  writeAllMultiSessionsRaw(all);
+  return sid;
 }
 
-export function clearArcadeSession(gameId: ArcadeGameId): void {
-  try {
-    localStorage.removeItem(SESSION_PREFIX + gameId);
-    emitArcadeStoreChanged();
-  } catch {
-    // ignore
+export function listArcadeSessionsForGame(gameId: ArcadeGameId): SavedArcadeSessionSummary[] {
+  const all = readAllMultiSessionsRaw();
+  return Object.values(all)
+    .filter((env) => env?.summary?.gameId === gameId)
+    .map((env) => env.summary)
+    .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+}
+
+export function loadArcadeSession<T>(
+  gameId: ArcadeGameId,
+  sessionId?: string | null,
+): SavedArcadeSessionEnvelope<T> | null {
+  const all = readAllMultiSessionsRaw();
+  if (sessionId && all[sessionId] && all[sessionId].summary.gameId === gameId) {
+    return all[sessionId] as SavedArcadeSessionEnvelope<T>;
   }
+  const forGame = Object.values(all)
+    .filter((env) => env?.summary?.gameId === gameId)
+    .sort((a, b) => b.summary.savedAt.localeCompare(a.summary.savedAt));
+  return (forGame[0] as SavedArcadeSessionEnvelope<T> | undefined) ?? null;
+}
+
+export function clearArcadeSession(gameId: ArcadeGameId, sessionId?: string | null): void {
+  const all = readAllMultiSessionsRaw();
+  if (sessionId) {
+    delete all[sessionId];
+  } else {
+    for (const [k, v] of Object.entries(all)) {
+      if (v?.summary?.gameId === gameId) delete all[k];
+    }
+  }
+  writeAllMultiSessionsRaw(all);
+  emitArcadeStoreChanged();
 }
 
 export function listAllActiveArcadeSessions(): SavedArcadeSessionSummary[] {
-  const out: SavedArcadeSessionSummary[] = [];
-  for (const g of ARCADE_GAMES) {
-    const env = loadArcadeSession(g.id);
-    if (env?.summary) out.push(env.summary);
-  }
-  out.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
-  return out;
+  const all = readAllMultiSessionsRaw();
+  return Object.values(all)
+    .filter((env) => Boolean(env?.summary?.gameId))
+    .map((env) => env.summary)
+    .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
 }

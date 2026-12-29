@@ -24,6 +24,7 @@ import { alpha } from '../lib/utils';
 export default function PlayDicePage() {
   const [params, setParams] = useSearchParams();
   const urlGame = params.get('juego') as ArcadeGameId | null;
+  const urlSessionId = params.get('sesion') || null;
   const activeGameId: ArcadeGameId | null =
     urlGame && ARCADE_GAMES.some((g) => g.id === urlGame) ? urlGame : null;
 
@@ -53,8 +54,9 @@ export default function PlayDicePage() {
     };
   }, [activeGameId]);
 
-  function openGame(id: ArcadeGameId) {
-    setParams({ juego: id });
+  function openGame(id: ArcadeGameId, sessionId?: string) {
+    if (sessionId) setParams({ juego: id, sesion: sessionId });
+    else setParams({ juego: id });
   }
 
   function backToLobby() {
@@ -63,25 +65,25 @@ export default function PlayDicePage() {
   }
 
   if (activeGameId === 'poker_dice') {
-    return <PokerDiceGame customCover={customCovers.poker_dice} onBackToLobby={backToLobby} />;
+    return <PokerDiceGame initialSessionId={urlSessionId} customCover={customCovers.poker_dice} onBackToLobby={backToLobby} />;
   }
   if (activeGameId === 'yahtzee') {
-    return <YahtzeeGame customCover={customCovers.yahtzee} onBackToLobby={backToLobby} />;
+    return <YahtzeeGame initialSessionId={urlSessionId} customCover={customCovers.yahtzee} onBackToLobby={backToLobby} />;
   }
   if (activeGameId === 'farkle') {
-    return <FarkleGame customCover={customCovers.farkle} onBackToLobby={backToLobby} />;
+    return <FarkleGame initialSessionId={urlSessionId} customCover={customCovers.farkle} onBackToLobby={backToLobby} />;
   }
   if (activeGameId === 'martinetti') {
-    return <MartinettiGame customCover={customCovers.martinetti} onBackToLobby={backToLobby} />;
+    return <MartinettiGame initialSessionId={urlSessionId} customCover={customCovers.martinetti} onBackToLobby={backToLobby} />;
   }
   if (activeGameId === 'flip7') {
-    return <Flip7ArcadeGame customCover={customCovers.flip7} onBackToLobby={backToLobby} />;
+    return <Flip7ArcadeGame initialSessionId={urlSessionId} customCover={customCovers.flip7} onBackToLobby={backToLobby} />;
   }
   if (activeGameId === 'skyjo') {
-    return <SkyjoArcadeGame customCover={customCovers.skyjo} onBackToLobby={backToLobby} />;
+    return <SkyjoArcadeGame initialSessionId={urlSessionId} customCover={customCovers.skyjo} onBackToLobby={backToLobby} />;
   }
   if (activeGameId === 'siete_media') {
-    return <SieteMediaArcadeGame customCover={customCovers.siete_media} onBackToLobby={backToLobby} />;
+    return <SieteMediaArcadeGame initialSessionId={urlSessionId} customCover={customCovers.siete_media} onBackToLobby={backToLobby} />;
   }
 
   return (
@@ -107,12 +109,12 @@ export default function PlayDicePage() {
               if (!meta) return null;
               return (
                 <div
-                  key={sess.gameId}
+                  key={sess.sessionId}
                   className="flex items-center justify-between gap-3 rounded-2xl border-2 border-emerald-500/45 bg-emerald-500/10 p-3 shadow-md"
                 >
                   <button
                     type="button"
-                    onClick={() => openGame(sess.gameId)}
+                    onClick={() => openGame(sess.gameId, sess.sessionId)}
                     className="flex min-w-0 flex-1 items-center gap-3 text-left"
                   >
                     <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-xl">
@@ -129,7 +131,7 @@ export default function PlayDicePage() {
                     <button
                       type="button"
                       title="Continuar partida"
-                      onClick={() => openGame(sess.gameId)}
+                      onClick={() => openGame(sess.gameId, sess.sessionId)}
                       className="inline-flex h-9 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-extrabold text-white shadow hover:bg-emerald-500"
                     >
                       <Play className="size-3.5 fill-current" /> Seguir
@@ -138,7 +140,7 @@ export default function PlayDicePage() {
                       type="button"
                       title="Descartar partida guardada"
                       onClick={() => {
-                        clearArcadeSession(sess.gameId);
+                        clearArcadeSession(sess.gameId, sess.sessionId);
                         setSavedSessions(listAllActiveArcadeSessions());
                         toast(`Partida en curso de ${meta.title} descartada`);
                       }}
@@ -167,7 +169,8 @@ export default function PlayDicePage() {
 
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
           {ARCADE_GAMES.map((g) => {
-            const activeSaved = savedSessions.find((s) => s.gameId === g.id);
+            const gameSavedList = savedSessions.filter((s) => s.gameId === g.id);
+            const activeSaved = gameSavedList[0];
             const customImg = customCovers[g.id] ?? null;
 
             return (
@@ -251,7 +254,7 @@ export default function PlayDicePage() {
                     className="flex h-10 w-full items-center justify-center gap-2 rounded-xl text-xs font-extrabold text-white shadow-md transition-transform active:scale-[0.99]"
                   >
                     <Play className="size-4 fill-current" />
-                    {activeSaved ? `Continuar (${activeSaved.label.split('·')[0].trim()})` : 'Jugar ahora'}
+                    {gameSavedList.length > 1 ? `Abrir (${gameSavedList.length} partidas en curso)` : activeSaved ? `Continuar / Nueva (${activeSaved.label.split('·')[0].trim()})` : 'Jugar ahora'}
                   </button>
                 </div>
               </div>

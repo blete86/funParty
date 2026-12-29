@@ -222,9 +222,7 @@ export function Die3DPoker({
         </div>
       </motion.div>
 
-      {held && (
-        <span className="pointer-events-none absolute inset-0 rounded-2xl ring-2 ring-amber-400/90" />
-      )}
+
 
       {dimmedUsed && (
         <span
@@ -427,12 +425,7 @@ export function Die3DPip({
         </div>
       </motion.div>
 
-      {held && (
-        <span
-          className="pointer-events-none absolute inset-0 rounded-2xl ring-2"
-          style={{ borderColor: accentHex, boxShadow: `0 0 0 2px ${accentHex}` }}
-        />
-      )}
+
     </div>
   );
 }

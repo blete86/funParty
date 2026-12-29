@@ -8,6 +8,8 @@ import { api } from '../../lib/api';
 import {
   ARCADE_STORE_EVENT,
   clearArcadeSession,
+  createArcadeSessionId,
+  listArcadeSessionsForGame,
   loadArcadeGameConfig,
   loadArcadeSession,
   saveArcadeSession,
@@ -170,17 +172,18 @@ function chooseCpuCategoryWhenUncommitted(
 }
 
 export function PokerDiceGame({
+  initialSessionId,
   customCover,
   onBackToLobby,
 }: {
+  initialSessionId?: string | null;
   customCover?: string | null;
   onBackToLobby: () => void;
 }) {
   const invalidate = useInvalidate();
-  const savedEnv = useMemo(() => loadArcadeSession<PokerDiceSessionState>('poker_dice'), []);
-
+  const [sessionId, setSessionId] = useState<string>(() => initialSessionId || createArcadeSessionId('poker_dice'));
+  const [savedList, setSavedList] = useState(() => listArcadeSessionsForGame('poker_dice'));
   const [phase, setPhase] = useState<'setup' | 'playing' | 'finished'>('setup');
-  const [hasSaved, setHasSaved] = useState<boolean>(Boolean(savedEnv));
 
   const [seats, setSeats] = useState<ArcadeSeat[]>([]);
   const [scoresMatrix, setScoresMatrix] = useState<Record<string, Partial<Record<DiceFaceKey, number>>>>({});
@@ -243,8 +246,10 @@ export function PokerDiceGame({
         recordInStats,
         soundOn,
       },
+      sessionId,
     );
   }, [
+    sessionId,
     phase,
     seats,
     scoresMatrix,
@@ -290,6 +295,7 @@ export function PokerDiceGame({
   }
 
   function startNewMatch(cfg: { seats: ArcadeSeat[]; recordInStats: boolean; soundOn: boolean }) {
+    setSessionId(createArcadeSessionId('poker_dice'));
     const initMatrix: Record<string, Partial<Record<DiceFaceKey, number>>> = {};
     for (const s of cfg.seats) initMatrix[s.id] = {};
     setSeats(cfg.seats);
@@ -303,9 +309,10 @@ export function PokerDiceGame({
     setPhase('playing');
   }
 
-  function resumeSavedMatch() {
-    const env = loadArcadeSession<PokerDiceSessionState>('poker_dice');
+  function resumeSavedMatch(targetSid?: string) {
+    const env = loadArcadeSession<PokerDiceSessionState>('poker_dice', targetSid);
     if (!env) return;
+    setSessionId(env.summary.sessionId);
     const st = env.state;
     setSeats(st.seats);
     setScoresMatrix(st.scoresMatrix);
@@ -324,8 +331,8 @@ export function PokerDiceGame({
   }
 
   async function finalizeMatch(finalMatrix: Record<string, Partial<Record<DiceFaceKey, number>>>) {
-    clearArcadeSession('poker_dice');
-    setHasSaved(false);
+    clearArcadeSession('poker_dice', sessionId);
+    setSavedList(listArcadeSessionsForGame('poker_dice'));
     setPhase('finished');
     if (soundOn) playVictorySound();
 
@@ -589,19 +596,25 @@ export function PokerDiceGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, currentSeat?.id, rollsUsed, rolling, dice, committedTurnFace, bankedDiceCount, pendingResolution]);
 
+  useEffect(() => {
+    if (initialSessionId && phase === 'setup') {
+      resumeSavedMatch(initialSessionId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSessionId]);
+
   if (phase === 'setup') {
-    const latestSaved = hasSaved ? loadArcadeSession<PokerDiceSessionState>('poker_dice')?.summary ?? null : null;
     return (
       <ArcadeMatchSetupCard
         gameId="poker_dice"
         customCover={customCover}
-        savedSummary={latestSaved}
+        savedSessionsList={savedList}
         maxPlayers={8}
         onBackToLobby={onBackToLobby}
-        onResumeSaved={resumeSavedMatch}
-        onDiscardSaved={() => {
-          clearArcadeSession('poker_dice');
-          setHasSaved(false);
+        onResumeSaved={(sid) => resumeSavedMatch(sid)}
+        onDiscardSaved={(sid) => {
+          clearArcadeSession('poker_dice', sid);
+          setSavedList(listArcadeSessionsForGame('poker_dice'));
           toast('Partida guardada descartada');
         }}
         onStartNew={startNewMatch}
@@ -650,7 +663,7 @@ export function PokerDiceGame({
         onToggleSound={() => setSoundOn((s) => !s)}
         onBackToLobby={onBackToLobby}
         onRestartSetup={() => {
-          setHasSaved(Boolean(loadArcadeSession('poker_dice')));
+          setSavedList(listArcadeSessionsForGame('poker_dice'));
           setPhase('setup');
         }}
       />

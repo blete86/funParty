@@ -52,27 +52,167 @@ const CPU_PROFILES = [
   { name: 'CPU As', avatar: '🎯', color: '#8B5CF6' },
 ];
 
+let sharedArcadeAudioCtx: AudioContext | null = null;
+let cachedNoiseBuffer: AudioBuffer | null = null;
+
+function getArcadeAudioCtx(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AC =
+    window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AC) return null;
+  if (!sharedArcadeAudioCtx || sharedArcadeAudioCtx.state === 'closed') {
+    sharedArcadeAudioCtx = new AC();
+    cachedNoiseBuffer = null;
+  }
+  if (sharedArcadeAudioCtx.state === 'suspended') {
+    void sharedArcadeAudioCtx.resume();
+  }
+  return sharedArcadeAudioCtx;
+}
+
+function getWhiteNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (cachedNoiseBuffer && cachedNoiseBuffer.sampleRate === ctx.sampleRate) {
+    return cachedNoiseBuffer;
+  }
+  const length = Math.floor(ctx.sampleRate * 0.6);
+  const buf = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < length; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  cachedNoiseBuffer = buf;
+  return buf;
+}
+
+/**
+ * Síntesis física realista (Web Audio API 100 % local):
+ * - `'dice'`: Agitado de dados chocando dentro del cubilete seguido de caída y rebote sobre el tapete.
+ * - `'card'`: Fricción real de deslizamiento de naipe al robar del mazo y chasquido suave al posarse.
+ */
 export function playSoftDiceOrCardSound(enabled: boolean, kind: 'dice' | 'card' = 'dice') {
-  if (!enabled || typeof window === 'undefined') return;
+  if (!enabled) return;
   try {
-    const AC =
-      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return;
-    const ctx = new AC();
-    const steps = kind === 'dice' ? [0, 0.055, 0.11] : [0, 0.04];
-    steps.forEach((delay, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = kind === 'dice' ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime((kind === 'dice' ? 200 : 420) + idx * 75 + Math.random() * 35, ctx.currentTime + delay);
-      gain.gain.setValueAtTime(0.055, ctx.currentTime + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.045);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + delay);
-      osc.stop(ctx.currentTime + delay + 0.05);
-    });
-    setTimeout(() => void ctx.close().catch(() => {}), 320);
+    const ctx = getArcadeAudioCtx();
+    if (!ctx) return;
+    const noiseBuf = getWhiteNoiseBuffer(ctx);
+    const t0 = ctx.currentTime;
+
+    if (kind === 'dice') {
+      // 1) Agitado dentro del cubilete (4 sacudidas huecas + entrechoque acrílico de dados)
+      const shakeTimes = [0.0, 0.055, 0.115, 0.175];
+      shakeTimes.forEach((dt, idx) => {
+        const start = t0 + dt;
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuf;
+
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(820 + (idx % 2) * 260 + Math.random() * 140, start);
+        bp.Q.setValueAtTime(3.2, start);
+
+        const hp = ctx.createBiquadFilter();
+        hp.type = 'highpass';
+        hp.frequency.setValueAtTime(420, start);
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, start);
+        g.gain.linearRampToValueAtTime(0.16, start + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, start + 0.045);
+
+        src.connect(hp);
+        hp.connect(bp);
+        bp.connect(g);
+        g.connect(ctx.destination);
+        src.start(start, Math.random() * 0.2, 0.055);
+
+        // Pequeño chasquido agudo del choque entre aristas de dados
+        const clack = ctx.createOscillator();
+        const cg = ctx.createGain();
+        clack.type = 'triangle';
+        clack.frequency.setValueAtTime(2100 + Math.random() * 650, start + 0.006);
+        clack.frequency.exponentialRampToValueAtTime(680, start + 0.024);
+        cg.gain.setValueAtTime(0.055, start + 0.006);
+        cg.gain.exponentialRampToValueAtTime(0.0008, start + 0.026);
+        clack.connect(cg);
+        cg.connect(ctx.destination);
+        clack.start(start + 0.006);
+        clack.stop(start + 0.028);
+      });
+
+      // 2) Caída y rodadura sobre el tapete de fieltro (3 rebotes decrecientes)
+      const bounceTimes = [
+        { dt: 0.245, vol: 0.22 },
+        { dt: 0.315, vol: 0.14 },
+        { dt: 0.375, vol: 0.08 },
+      ];
+      bounceTimes.forEach(({ dt, vol }) => {
+        const start = t0 + dt;
+        // Golpe grave amortiguado contra el tapete
+        const thud = ctx.createOscillator();
+        const tg = ctx.createGain();
+        thud.type = 'sine';
+        thud.frequency.setValueAtTime(165 + Math.random() * 30, start);
+        thud.frequency.exponentialRampToValueAtTime(68, start + 0.045);
+        tg.gain.setValueAtTime(vol * 0.65, start);
+        tg.gain.exponentialRampToValueAtTime(0.001, start + 0.05);
+        thud.connect(tg);
+        tg.connect(ctx.destination);
+        thud.start(start);
+        thud.stop(start + 0.055);
+
+        // Textura de dados rodando
+        const rollNoise = ctx.createBufferSource();
+        rollNoise.buffer = noiseBuf;
+        const rbp = ctx.createBiquadFilter();
+        rbp.type = 'bandpass';
+        rbp.frequency.setValueAtTime(1650 + Math.random() * 400, start);
+        rbp.Q.setValueAtTime(2.0, start);
+        const rg = ctx.createGain();
+        rg.gain.setValueAtTime(vol, start);
+        rg.gain.exponentialRampToValueAtTime(0.001, start + 0.05);
+        rollNoise.connect(rbp);
+        rbp.connect(rg);
+        rg.connect(ctx.destination);
+        rollNoise.start(start, Math.random() * 0.25, 0.055);
+      });
+      return;
+    }
+
+    // Sonido realista de robar / deslizar carta ('card')
+    // 1) Rozamiento sedoso del papel saliendo del mazo (barrido bandpass agudo)
+    const slide = ctx.createBufferSource();
+    slide.buffer = noiseBuf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1900, t0);
+    filter.frequency.exponentialRampToValueAtTime(4400, t0 + 0.075);
+    filter.Q.setValueAtTime(1.8, t0);
+
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.001, t0);
+    sg.gain.linearRampToValueAtTime(0.19, t0 + 0.018);
+    sg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.095);
+
+    slide.connect(filter);
+    filter.connect(sg);
+    sg.connect(ctx.destination);
+    slide.start(t0, Math.random() * 0.15, 0.11);
+
+    // 2) Ligero chasquido de cartulina ("snap") al voltear / posar la carta
+    const snapNoise = ctx.createBufferSource();
+    snapNoise.buffer = noiseBuf;
+    const sbp = ctx.createBiquadFilter();
+    sbp.type = 'bandpass';
+    sbp.frequency.setValueAtTime(1250, t0 + 0.07);
+    sbp.Q.setValueAtTime(2.6, t0 + 0.07);
+    const sng = ctx.createGain();
+    sng.gain.setValueAtTime(0.14, t0 + 0.07);
+    sng.gain.exponentialRampToValueAtTime(0.001, t0 + 0.105);
+    snapNoise.connect(sbp);
+    sbp.connect(sng);
+    sng.connect(ctx.destination);
+    snapNoise.start(t0 + 0.07, 0.05, 0.045);
   } catch {
     // ignore
   }
@@ -125,6 +265,7 @@ export function ArcadeMatchSetupCard({
   gameId,
   customCover,
   savedSummary,
+  savedSessionsList,
   maxPlayers = 6,
   rulesHighlight,
   onBackToLobby,
@@ -135,11 +276,12 @@ export function ArcadeMatchSetupCard({
   gameId: ArcadeGameId;
   customCover?: string | null;
   savedSummary?: SavedArcadeSessionSummary | null;
+  savedSessionsList?: SavedArcadeSessionSummary[];
   maxPlayers?: number;
   rulesHighlight?: React.ReactNode;
   onBackToLobby: () => void;
-  onResumeSaved?: () => void;
-  onDiscardSaved?: () => void;
+  onResumeSaved?: (sessionId?: string) => void;
+  onDiscardSaved?: (sessionId?: string) => void;
   onStartNew: (cfg: { seats: ArcadeSeat[]; recordInStats: boolean; soundOn: boolean }) => void;
 }) {
   const meta = ARCADE_GAMES.find((g) => g.id === gameId)!;
@@ -217,7 +359,7 @@ export function ArcadeMatchSetupCard({
       return toast.error(`Máximo ${maxPlayers} jugadores en total para ${meta.title}.`);
     }
 
-    clearArcadeSession(gameId);
+    // No borramos las otras partidas en curso: cada nueva partida crea su propia sesión independiente
     onStartNew({ seats: built, recordInStats, soundOn });
   }
 
@@ -260,27 +402,40 @@ export function ArcadeMatchSetupCard({
         </div>
       </div>
 
-      {savedSummary && onResumeSaved && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-emerald-500/50 bg-emerald-500/12 p-4 shadow-md">
-          <div>
+      {(() => {
+        const list = savedSessionsList ?? (savedSummary ? [savedSummary] : []);
+        if (!list.length || !onResumeSaved) return null;
+        return (
+          <div className="space-y-2">
             <p className="text-[11px] font-extrabold tracking-wider text-emerald-300 uppercase">
-              Partida en curso guardada automáticamente
+              {list.length === 1
+                ? 'Partida en curso guardada (o configura abajo otra nueva en paralelo)'
+                : `Tienes ${list.length} partidas en curso de ${meta.title} (elige cuál continuar o empieza otra nueva)`}
             </p>
-            <p className="mt-0.5 text-sm font-extrabold text-zinc-50">{savedSummary.label}</p>
-            <p className="text-xs text-zinc-300">Jugadores: {savedSummary.playersText}</p>
+            {list.map((sess) => (
+              <div
+                key={sess.sessionId}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-emerald-500/50 bg-emerald-500/12 p-3.5 shadow-md"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-extrabold text-zinc-50">{sess.label}</p>
+                  <p className="truncate text-xs text-zinc-300">Jugadores: {sess.playersText}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {onDiscardSaved && (
+                    <Button variant="outline" size="sm" onClick={() => onDiscardSaved(sess.sessionId)}>
+                      <Trash2 className="size-3.5 text-rose-400" /> Descartar
+                    </Button>
+                  )}
+                  <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={() => onResumeSaved(sess.sessionId)}>
+                    <Play className="size-4 fill-current" /> Continuar
+                  </Button>
+                </div>
+              </div>
+            ))}
           </div>
-          <div className="flex items-center gap-2">
-            {onDiscardSaved && (
-              <Button variant="outline" size="sm" onClick={onDiscardSaved}>
-                <Trash2 className="size-3.5 text-rose-400" /> Descartar
-              </Button>
-            )}
-            <Button className="bg-emerald-600 hover:bg-emerald-500" onClick={onResumeSaved}>
-              <Play className="size-4 fill-current" /> Continuar partida
-            </Button>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       <div className="card flex flex-wrap items-center justify-between gap-4 p-4">
         <div className="flex items-center gap-4">
