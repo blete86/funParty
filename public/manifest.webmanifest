@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "Fun Party · Puntuaciones de Juegos",
   "short_name": "Fun Party",
   "description": "Reúnete con amigos y familia, coge tus juegos favoritos y comienza la diversión...",
@@ -7,20 +8,14 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#070b14",
-  "theme_color": "#070b14",
+  "background_color": "#12131a",
+  "theme_color": "#12131a",
   "categories": [
     "games",
     "utilities",
     "entertainment"
   ],
   "icons": [
-    {
-      "src": "./favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
     {
       "src": "./pwa-192x192.png",
       "sizes": "192x192",

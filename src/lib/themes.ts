@@ -642,7 +642,6 @@ export function loadAppearance(): BrandAppearanceState {
   }
 }
 
-let activeManifestBlobUrl: string | null = null;
 
 export function getResolvedPalette(state: BrandAppearanceState): ThemePalette {
   if (state.themeId === 'nova-custom') {
@@ -723,34 +722,11 @@ export function applyAppearanceToDom(state: BrandAppearanceState = loadAppearanc
     apple.href = icon192;
   }
 
+  // Usar manifiesto estático real HTTPS (nunca blob:) con background_color oscuro fijo (#12131a),
+  // evitando que Chrome/Edge en Windows 10 genere una baldosa blanca opaca (#FFFFFF) en el menú Inicio.
   const manifestLink = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
-  if (manifestLink && typeof Blob !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    const dynamicManifest = {
-      name: 'Fun Party · Puntuaciones de Juegos',
-      short_name: 'Fun Party',
-      description: 'Reúnete con amigos y familia, coge tus juegos favoritos y comienza la diversión...',
-      lang: 'es',
-      start_url: baseUrl,
-      scope: baseUrl,
-      display: 'standalone',
-      orientation: 'any',
-      background_color: pal.page,
-      theme_color: pal.page,
-      categories: ['games', 'utilities', 'entertainment'],
-      icons: [
-        { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any' },
-        { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any' },
-      ],
-    };
-    try {
-      if (activeManifestBlobUrl) URL.revokeObjectURL(activeManifestBlobUrl);
-      activeManifestBlobUrl = URL.createObjectURL(
-        new Blob([JSON.stringify(dynamicManifest)], { type: 'application/manifest+json' }),
-      );
-      manifestLink.href = activeManifestBlobUrl;
-    } catch {
-      // ignore
-    }
+  if (manifestLink) {
+    manifestLink.href = `${baseUrl}manifests/manifest-${state.logoId}.webmanifest`;
   }
 }
 
