@@ -9,6 +9,7 @@ import { PageHeader } from '../components/AppShell';
 import { GameIcon } from '../components/GameIcon';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { PlayerFormDialog } from '../components/PlayerFormDialog';
+import { FormattedText } from '../components/ui/RichText';
 import { Segmented } from '../components/ui/Segmented';
 import { keys, useGames, useInvalidate, useMatches, usePlayers } from '../hooks/queries';
 import { api } from '../lib/api';
@@ -347,7 +348,7 @@ export default function NewMatch() {
             </>
           );
         })()}
-        {game && <p className="mt-2 text-sm text-zinc-400">{game.description}</p>}
+        {game && <p className="mt-2 text-sm text-zinc-400"><FormattedText text={game.description} /></p>}
       </Step>
 
       <Step n={2} title="Jugadores" extra={game ? `(${game.min_players}–${game.max_players})` : undefined}>

@@ -32,6 +32,7 @@ import { alpha, cn } from '../../lib/utils';
 import { ArcadeGameHeroArt } from '../ArcadeVisuals3D';
 import { PlayerAvatar } from '../PlayerAvatar';
 import { Button } from '../ui/Button';
+import { FormattedText } from '../ui/RichText';
 import { Segmented } from '../ui/Segmented';
 import { ArcadeGameSettingsDialog, ArcadeRulesSheet } from './ArcadeRulesAndSettingsModal';
 
@@ -615,7 +616,7 @@ export function ArcadeMatchSetupCard({
           </button>
         </div>
         <p className="text-zinc-300">
-          <b>Objetivo:</b> {effRules.objective}
+          <b>Objetivo:</b> <FormattedText text={effRules.objective} />
         </p>
         {rulesHighlight}
       </div>

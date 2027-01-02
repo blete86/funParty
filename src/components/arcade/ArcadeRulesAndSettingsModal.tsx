@@ -20,6 +20,7 @@ import { fitCardImageToShape } from '../SpecialCardsSection';
 import { Button } from '../ui/Button';
 import { useConfirm } from '../ui/Confirm';
 import { Dialog, Sheet } from '../ui/Dialog';
+import { FormattedText, RichTextField } from '../ui/RichText';
 import { Segmented, Tabs } from '../ui/Segmented';
 
 export function ArcadeRulesSheet({
@@ -52,7 +53,7 @@ export function ArcadeRulesSheet({
           <p className="text-[11px] font-extrabold tracking-[0.18em] uppercase" style={{ color: meta.color }}>
             Objetivo del juego
           </p>
-          <p className="mt-1 text-sm leading-relaxed text-zinc-100">{rules.objective}</p>
+          <p className="mt-1 text-sm leading-relaxed text-zinc-100"><FormattedText text={rules.objective} /></p>
         </div>
 
         {rules.setup.length > 0 && (
@@ -67,7 +68,7 @@ export function ArcadeRulesSheet({
                   >
                     {i + 1}
                   </span>
-                  <span>{step}</span>
+                  <span><FormattedText text={step} /></span>
                 </li>
               ))}
             </ol>
@@ -86,7 +87,7 @@ export function ArcadeRulesSheet({
                   >
                     {i + 1}
                   </span>
-                  <span>{step}</span>
+                  <span><FormattedText text={step} /></span>
                 </li>
               ))}
             </ol>
@@ -100,7 +101,7 @@ export function ArcadeRulesSheet({
               {rules.scoring.map((note, i) => (
                 <li key={i} className="flex gap-2 text-xs leading-relaxed text-zinc-300 sm:text-sm">
                   <Star className="mt-0.5 size-4 shrink-0" style={{ color: meta.color }} />
-                  <span>{note}</span>
+                  <span><FormattedText text={note} /></span>
                 </li>
               ))}
             </ul>
@@ -436,42 +437,38 @@ export function ArcadeGameSettingsDialog({
           {/* PESTAÑA 2: EDITAR REGLAS DEL JUEGO */}
           {tab === 'rules' && (
             <div className="max-h-[60dvh] space-y-3 overflow-y-auto pr-1">
-              <div>
-                <label className="label text-xs">Objetivo (1 frase clara)</label>
-                <textarea
-                  rows={2}
-                  className="textarea text-xs"
-                  value={objText}
-                  onChange={(e) => setObjText(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="label text-xs">Preparación (un paso por línea)</label>
-                <textarea
-                  rows={3}
-                  className="textarea text-xs"
-                  value={setupText}
-                  onChange={(e) => setSetupText(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="label text-xs">Cómo se juega, paso a paso (un paso por línea)</label>
-                <textarea
-                  rows={5}
-                  className="textarea text-xs"
-                  value={howText}
-                  onChange={(e) => setHowText(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="label text-xs">Puntuación (una nota por línea)</label>
-                <textarea
-                  rows={3}
-                  className="textarea text-xs"
-                  value={scoreText}
-                  onChange={(e) => setScoreText(e.target.value)}
-                />
-              </div>
+              <RichTextField
+                label="Objetivo (1 frase clara)"
+                labelClassName="text-xs"
+                fieldClassName="text-xs"
+                rows={2}
+                value={objText}
+                onChange={setObjText}
+              />
+              <RichTextField
+                label="Preparación (un paso por línea)"
+                labelClassName="text-xs"
+                fieldClassName="text-xs"
+                rows={3}
+                value={setupText}
+                onChange={setSetupText}
+              />
+              <RichTextField
+                label="Cómo se juega, paso a paso (un paso por línea)"
+                labelClassName="text-xs"
+                fieldClassName="text-xs"
+                rows={5}
+                value={howText}
+                onChange={setHowText}
+              />
+              <RichTextField
+                label="Puntuación (una nota por línea)"
+                labelClassName="text-xs"
+                fieldClassName="text-xs"
+                rows={3}
+                value={scoreText}
+                onChange={setScoreText}
+              />
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <Button type="button" variant="outline" size="sm" onClick={() => void handleResetDefaults()}>

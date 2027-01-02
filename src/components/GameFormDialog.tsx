@@ -8,7 +8,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { keys, useInvalidate } from '../hooks/queries';
@@ -16,6 +16,13 @@ import { gameContext, useAiAvailability } from '../hooks/useAi';
 import { AI_PROVIDERS, generateGameSheetSmart } from '../lib/ai';
 import { api } from '../lib/api';
 import { GAME_EMOJIS, PLAYER_COLORS } from '../lib/constants';
+import {
+  normalizeHexColor,
+  QUICK_SECTION_COLORS,
+  rememberCustomPaletteColor,
+  rememberMultipleCustomColors,
+  useSavedCustomColors,
+} from '../lib/customPalette';
 import type {
   CustomGameSection,
   CustomGameSectionStyle,
@@ -30,6 +37,7 @@ import { alpha, cn, ensureVibrantGameColor } from '../lib/utils';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/Confirm';
 import { Dialog } from './ui/Dialog';
+import { FormattedText, RichTextField } from './ui/RichText';
 import { Segmented } from './ui/Segmented';
 
 interface DraftCustomSection {
@@ -78,17 +86,6 @@ const SECTION_STYLE_OPTIONS: { value: CustomGameSectionStyle; label: string; hin
   { value: 'callout', label: 'Recuadro tipo Objetivo', hint: 'Caja destacada con título arriba en color' },
   { value: 'inline_box', label: 'Recuadro tipo En Fun Party', hint: 'Caja compacta con etiqueta en línea' },
   { value: 'bullets', label: '• Viñetas de color', hint: 'Lista limpia con puntos del color elegido' },
-];
-
-const QUICK_SECTION_COLORS = [
-  '#EF4444',
-  '#F97316',
-  '#F59E0B',
-  '#10B981',
-  '#06B6D4',
-  '#3B82F6',
-  '#8B5CF6',
-  '#EC4899',
 ];
 
 const toForm = (g?: Partial<Game>, name = ''): FormState => ({
@@ -210,6 +207,50 @@ export function GameFormDialog({
   const touchedRef = useRef(touched);
   touchedRef.current = touched;
   const colorInputRef = useRef<HTMLInputElement>(null);
+  const colorCommitTimerRef = useRef<number | null>(null);
+  const savedCustomColors = useSavedCustomColors();
+
+  function scheduleRememberSectionColor(hex: string) {
+    if (colorCommitTimerRef.current !== null) {
+      window.clearTimeout(colorCommitTimerRef.current);
+    }
+    colorCommitTimerRef.current = window.setTimeout(() => {
+      rememberCustomPaletteColor(hex, QUICK_SECTION_COLORS);
+      colorCommitTimerRef.current = null;
+    }, 420);
+  }
+
+  // Lista unificada de colores para todos los apartados manuales:
+  // Combina los colores estándar + todos los colores nuevos elegidos en cualquier apartado actual + los guardados en tu paleta personalizada
+  const sharedSectionColors = useMemo(() => {
+    const baseSet = new Set(QUICK_SECTION_COLORS.map((c) => c.toUpperCase()));
+    const extraCustom: string[] = [];
+
+    // 1. Colores nuevos usados ahora mismo en cualquiera de los apartados de esta ficha (instantáneo en vivo)
+    for (const s of f.custom_sections) {
+      const hex = normalizeHexColor(s.color);
+      if (hex && !baseSet.has(hex) && !extraCustom.includes(hex)) {
+        extraCustom.push(hex);
+      }
+    }
+    // 2. Color personalizado de acento del propio juego si no está entre los base
+    const mainHex = normalizeHexColor(f.color);
+    if (mainHex && !baseSet.has(mainHex) && !extraCustom.includes(mainHex)) {
+      extraCustom.push(mainHex);
+    }
+    // 3. Colores personalizados recordados de anteriores apartados / fichas
+    for (const savedHex of savedCustomColors) {
+      const hex = normalizeHexColor(savedHex);
+      if (hex && !baseSet.has(hex) && !extraCustom.includes(hex)) {
+        extraCustom.push(hex);
+      }
+    }
+
+    return {
+      preset: QUICK_SECTION_COLORS,
+      custom: extraCustom,
+    };
+  }, [f.custom_sections, f.color, savedCustomColors]);
   const invalidate = useInvalidate();
   const navigate = useNavigate();
   const confirm = useConfirm();
@@ -297,6 +338,10 @@ export function GameFormDialog({
       return toast.error('Indica el número de rondas');
     setSaving(true);
     try {
+      rememberMultipleCustomColors(
+        [f.color, ...f.custom_sections.map((s) => s.color)],
+        QUICK_SECTION_COLORS,
+      );
       const saved = game ? await api.games.update(game.id, toPayload(f)) : await api.games.create(toPayload(f));
       await invalidate(keys.games, keys.game(saved.id));
       toast.success(game ? 'Parámetros guardados' : 'Juego creado');
@@ -496,6 +541,23 @@ export function GameFormDialog({
                   style={{ background: c.hex }}
                 />
               ))}
+              {savedCustomColors
+                .filter((hex) => !PLAYER_COLORS.some((p) => p.hex.toLowerCase() === hex.toLowerCase()))
+                .map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    title={`Tu color personalizado ${hex}`}
+                    aria-label={`Color personalizado ${hex}`}
+                    onClick={() => set('color', hex)}
+                    className={cn(
+                      'size-7 rounded-full border border-white/35 transition-transform hover:scale-110',
+                      f.color.toLowerCase() === hex.toLowerCase() &&
+                        'ring-2 ring-white ring-offset-2 ring-offset-[#11131d]',
+                    )}
+                    style={{ background: hex }}
+                  />
+                ))}
 
               {/* Botón de paleta completa RGB para elegir CUALQUIER color */}
               <button
@@ -522,7 +584,11 @@ export function GameFormDialog({
                 type="color"
                 aria-label="Selector libre de la paleta de colores"
                 value={/^#[0-9a-fA-F]{6}$/.test(f.color) ? f.color : '#8B5CF6'}
-                onChange={(e) => set('color', e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  const nextHex = e.target.value.toUpperCase();
+                  set('color', nextHex);
+                  scheduleRememberSectionColor(nextHex);
+                }}
                 className="sr-only"
               />
             </div>
@@ -734,41 +800,38 @@ export function GameFormDialog({
           </div>
         </div>
 
-        {/* Textos principales de la ficha (2 columnas en escritorio para ver todo cómodo) */}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-          <div>
-            <label className="label">Descripción</label>
-            <textarea
-              className="textarea"
-              rows={2}
-              value={f.description}
-              onChange={(e) => set('description', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="label">Objetivo</label>
-            <textarea
-              className="textarea"
-              rows={2}
-              value={f.objective}
-              onChange={(e) => set('objective', e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="label">Preparación (un paso por línea)</label>
-            <textarea className="textarea" rows={4} value={f.setup} onChange={(e) => set('setup', e.target.value)} />
-          </div>
-          <div>
-            <label className="label">Cómo se juega, paso a paso (un paso por línea)</label>
-            <textarea className="textarea" rows={4} value={f.rules} onChange={(e) => set('rules', e.target.value)} />
-          </div>
+        {/* Textos principales de la ficha con barra de formato enriquecido (Negrita, Cursiva, Subrayado, Tachado y Resaltado) */}
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
+          <RichTextField
+            label="Descripción"
+            rows={2}
+            value={f.description}
+            onChange={(v) => set('description', v)}
+          />
+          <RichTextField
+            label="Objetivo"
+            rows={2}
+            value={f.objective}
+            onChange={(v) => set('objective', v)}
+          />
+          <RichTextField
+            label="Preparación (un paso por línea)"
+            rows={4}
+            value={f.setup}
+            onChange={(v) => set('setup', v)}
+          />
+          <RichTextField
+            label="Cómo se juega, paso a paso (un paso por línea)"
+            rows={4}
+            value={f.rules}
+            onChange={(v) => set('rules', v)}
+          />
           <div className="lg:col-span-2">
-            <label className="label">Puntuación (una nota por línea)</label>
-            <textarea
-              className="textarea"
+            <RichTextField
+              label="Puntuación (una nota por línea)"
               rows={3}
               value={f.scoring_notes}
-              onChange={(e) => set('scoring_notes', e.target.value)}
+              onChange={(v) => set('scoring_notes', v)}
             />
           </div>
         </div>
@@ -835,7 +898,7 @@ export function GameFormDialog({
                     </div>
 
                     <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
-                      <div className="sm:col-span-5">
+                      <div className="sm:col-span-7">
                         <label className="label text-xs">Título del apartado</label>
                         <input
                           className="field h-9 text-xs"
@@ -845,7 +908,7 @@ export function GameFormDialog({
                         />
                       </div>
 
-                      <div className="sm:col-span-4">
+                      <div className="sm:col-span-5">
                         <label className="label text-xs">Formato / Estilo visual</label>
                         <select
                           className="field h-9 px-2.5 text-xs"
@@ -861,62 +924,108 @@ export function GameFormDialog({
                           ))}
                         </select>
                       </div>
-
-                      <div className="sm:col-span-3">
-                        <label className="label text-xs">Color del apartado</label>
-                        <div className="flex h-9 items-center gap-1 rounded-xl border border-line bg-surface-2 px-2">
-                          <button
-                            type="button"
-                            title="Usar automáticamente el color principal del juego"
-                            onClick={() => patchCustomSection(sec.id, { color: '' })}
-                            className={cn(
-                              'rounded px-1.5 py-0.5 text-[10px] font-bold',
-                              !sec.color ? 'bg-violet-600 text-white' : 'text-zinc-400 hover:text-zinc-200',
-                            )}
-                          >
-                            Auto
-                          </button>
-                          {QUICK_SECTION_COLORS.slice(0, 4).map((hex) => (
-                            <button
-                              key={hex}
-                              type="button"
-                              onClick={() => patchCustomSection(sec.id, { color: hex })}
-                              className={cn(
-                                'size-4 shrink-0 rounded-full',
-                                sec.color.toLowerCase() === hex.toLowerCase() && 'ring-2 ring-white',
-                              )}
-                              style={{ background: hex }}
-                            />
-                          ))}
-                          <input
-                            type="color"
-                            title="Elegir cualquier color para este apartado"
-                            value={/^#[0-9a-fA-F]{6}$/.test(secColor) ? secColor : '#8B5CF6'}
-                            onChange={(e) => patchCustomSection(sec.id, { color: e.target.value.toUpperCase() })}
-                            className="ml-auto size-5 shrink-0 cursor-pointer border-0 bg-transparent p-0"
-                          />
-                        </div>
-                      </div>
                     </div>
 
                     <div>
-                      <label className="label text-xs">
-                        Contenido ({sec.style === 'callout' || sec.style === 'inline_box' ? 'texto del recuadro' : 'un elemento por línea'})
-                      </label>
-                      <textarea
-                        rows={3}
-                        className="textarea text-xs"
-                        placeholder={
-                          sec.style === 'numbered'
-                            ? 'Paso 1...\nPaso 2...'
-                            : sec.style === 'stars'
-                              ? 'Nota importante 1...\nNota importante 2...'
-                              : 'Escribe el texto de este apartado...'
-                        }
-                        value={sec.rawText}
-                        onChange={(e) => patchCustomSection(sec.id, { rawText: e.target.value })}
-                      />
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <label className="label mb-0 text-xs">Color del apartado</label>
+                        <span className="font-mono text-[10px] text-zinc-400">
+                          {sec.color ? sec.color.toUpperCase() : `Auto (${gameAccent.toUpperCase()})`}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface-2/70 px-2.5 py-2">
+                        <button
+                          type="button"
+                          title="Usar automáticamente el color principal del juego"
+                          onClick={() => patchCustomSection(sec.id, { color: '' })}
+                          className={cn(
+                            'rounded-lg px-2 py-1 text-[11px] font-bold transition-colors',
+                            !sec.color
+                              ? 'bg-violet-600 text-white shadow-sm'
+                              : 'bg-surface text-zinc-300 hover:bg-surface-3',
+                          )}
+                        >
+                          Auto
+                        </button>
+
+                        {sharedSectionColors.preset.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            title={`Color ${hex}`}
+                            onClick={() => patchCustomSection(sec.id, { color: hex })}
+                            className={cn(
+                              'size-6 shrink-0 rounded-full transition-transform hover:scale-110',
+                              sec.color.toLowerCase() === hex.toLowerCase() &&
+                                'ring-2 ring-white ring-offset-2 ring-offset-surface-2',
+                            )}
+                            style={{ background: hex }}
+                          />
+                        ))}
+
+                        {sharedSectionColors.custom.length > 0 && (
+                          <span className="mx-0.5 h-4 w-px bg-line-strong" aria-hidden />
+                        )}
+
+                        {/* Colores nuevos elegidos de la paleta (disponibles al instante en todos los apartados) */}
+                        {sharedSectionColors.custom.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            title={`Color personalizado ${hex} (clic para aplicar)`}
+                            onClick={() => patchCustomSection(sec.id, { color: hex })}
+                            className={cn(
+                              'size-6 shrink-0 rounded-full border border-white/35 transition-transform hover:scale-110',
+                              sec.color.toLowerCase() === hex.toLowerCase() &&
+                                'ring-2 ring-white ring-offset-2 ring-offset-surface-2',
+                            )}
+                            style={{ background: hex }}
+                          />
+                        ))}
+
+                        <label
+                          title="Abrir paleta para elegir un nuevo color (quedará disponible en todos los apartados)"
+                          className="ml-auto inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border border-white/35 px-2 text-[10px] font-extrabold text-white shadow transition-transform hover:scale-105"
+                          style={{
+                            background:
+                              'conic-gradient(from 90deg, #ef4444, #f59e0b, #10b981, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444)',
+                          }}
+                        >
+                          <Palette className="size-3 drop-shadow" />
+                          <span className="drop-shadow">Paleta</span>
+                          <input
+                            type="color"
+                            aria-label="Elegir color personalizado de la paleta"
+                            value={/^#[0-9a-fA-F]{6}$/.test(secColor) ? secColor : '#8B5CF6'}
+                            onChange={(e) => {
+                              const nextHex = e.target.value.toUpperCase();
+                              patchCustomSection(sec.id, { color: nextHex });
+                              scheduleRememberSectionColor(nextHex);
+                            }}
+                            onBlur={(e) => {
+                              rememberCustomPaletteColor(e.target.value.toUpperCase(), QUICK_SECTION_COLORS);
+                            }}
+                            className="sr-only"
+                          />
+                        </label>
+                      </div>
                     </div>
+
+                    <RichTextField
+                      label={`Contenido (${sec.style === 'callout' || sec.style === 'inline_box' ? 'texto del recuadro' : 'un elemento por línea'})`}
+                      labelClassName="text-xs"
+                      fieldClassName="text-xs"
+                      rows={3}
+                      placeholder={
+                        sec.style === 'numbered'
+                          ? 'Paso 1...\nPaso 2...'
+                          : sec.style === 'stars'
+                            ? 'Nota importante 1...\nNota importante 2...'
+                            : 'Escribe el texto de este apartado...'
+                      }
+                      value={sec.rawText}
+                      onChange={(v) => patchCustomSection(sec.id, { rawText: v })}
+                    />
 
                     {/* Mini vista previa en vivo para ver exactamente cómo lucirá en la ficha */}
                     {(sec.title.trim() || previewLines.length > 0) && (
@@ -996,12 +1105,14 @@ export function CustomGameSectionRenderer({
       >
         {section.title && (
           <p className="text-[11px] font-bold tracking-[0.2em] uppercase" style={{ color: c }}>
-            {section.title}
+            <FormattedText text={section.title} />
           </p>
         )}
         <div className="mt-1 space-y-1.5 text-[15px] leading-relaxed text-zinc-100">
           {items.map((line, i) => (
-            <p key={i}>{line}</p>
+            <p key={i}>
+              <FormattedText text={line} />
+            </p>
           ))}
         </div>
       </div>
@@ -1017,12 +1128,12 @@ export function CustomGameSectionRenderer({
         {section.title && (
           <>
             <span className="text-[11px] font-bold tracking-wider uppercase" style={{ color: c }}>
-              {section.title}
+              <FormattedText text={section.title} />
             </span>
             {items.length > 0 && ' · '}
           </>
         )}
-        <span>{items.join(' · ')}</span>
+        <FormattedText text={items.join(' · ')} />
       </div>
     );
   }
@@ -1030,12 +1141,18 @@ export function CustomGameSectionRenderer({
   if (section.style === 'stars') {
     return (
       <section>
-        {section.title && <h3 className="mb-3 text-lg font-bold text-zinc-50">{section.title}</h3>}
+        {section.title && (
+          <h3 className="mb-3 text-lg font-bold text-zinc-50">
+            <FormattedText text={section.title} />
+          </h3>
+        )}
         <ul className="space-y-2">
           {items.map((line, i) => (
             <li key={i} className="flex gap-2 text-sm leading-relaxed text-zinc-300">
               <Star className="mt-0.5 size-4 shrink-0" style={{ color: c }} />
-              <span>{line}</span>
+              <span>
+                <FormattedText text={line} />
+              </span>
             </li>
           ))}
         </ul>
@@ -1046,12 +1163,18 @@ export function CustomGameSectionRenderer({
   if (section.style === 'bullets') {
     return (
       <section>
-        {section.title && <h3 className="mb-3 text-lg font-bold text-zinc-50">{section.title}</h3>}
+        {section.title && (
+          <h3 className="mb-3 text-lg font-bold text-zinc-50">
+            <FormattedText text={section.title} />
+          </h3>
+        )}
         <ul className="space-y-2">
           {items.map((line, i) => (
             <li key={i} className="flex items-start gap-2.5 text-sm leading-relaxed text-zinc-300">
               <span className="mt-2 size-2 shrink-0 rounded-full" style={{ background: c }} />
-              <span>{line}</span>
+              <span>
+                <FormattedText text={line} />
+              </span>
             </li>
           ))}
         </ul>
@@ -1059,10 +1182,13 @@ export function CustomGameSectionRenderer({
     );
   }
 
-  // Por defecto: 'numbered' -> Cuadraditos numerados 1, 2, 3... idéntico a Preparación y Cómo se juega
   return (
     <section>
-      {section.title && <h3 className="mb-3 text-lg font-bold text-zinc-50">{section.title}</h3>}
+      {section.title && (
+        <h3 className="mb-3 text-lg font-bold text-zinc-50">
+          <FormattedText text={section.title} />
+        </h3>
+      )}
       <ol className="space-y-3">
         {items.map((line, i) => (
           <li key={i} className="flex gap-3 text-sm leading-relaxed text-zinc-300">
@@ -1072,7 +1198,9 @@ export function CustomGameSectionRenderer({
             >
               {i + 1}
             </span>
-            <span>{line}</span>
+            <span>
+              <FormattedText text={line} />
+            </span>
           </li>
         ))}
       </ol>

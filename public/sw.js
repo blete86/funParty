@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fun-party-pwa-v5.5.1';
+const CACHE_NAME = 'fun-party-pwa-v5.5.3';
 const PRECACHE_URLS = [
   './',
   './index.html',

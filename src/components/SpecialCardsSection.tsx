@@ -25,6 +25,7 @@ import { ResilientGameImg } from './ResilientGameImg';
 import { Button } from './ui/Button';
 import { useConfirm } from './ui/Confirm';
 import { Dialog } from './ui/Dialog';
+import { FormattedText, RichTextField, stripRichFormatting } from './ui/RichText';
 
 const MOTIF_OPTIONS: { value: SpecialCardMotif; label: string }[] = [
   { value: 'skip', label: '🚫 Bloqueo / Salta' },
@@ -299,7 +300,7 @@ export function SpecialCardsSection({
   const filtered = cards.filter((c) => {
     if (!search.trim()) return true;
     const q = norm(search);
-    return norm(`${c.name} ${c.badge ?? ''} ${c.short_effect} ${c.detail_example ?? ''}`).includes(q);
+    return norm(stripRichFormatting(`${c.name} ${c.badge ?? ''} ${c.short_effect} ${c.detail_example ?? ''}`)).includes(q);
   });
 
   function toggleExpand(id: string) {
@@ -608,7 +609,7 @@ export function SpecialCardsSection({
                       )}
                     </div>
 
-                    <p className="mt-1 text-xs leading-relaxed text-zinc-300">{card.short_effect}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-300"><FormattedText text={card.short_effect} /></p>
 
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
                       {card.detail_example ? (
@@ -685,7 +686,7 @@ export function SpecialCardsSection({
                     <span className="mr-1.5 inline-flex items-center gap-1 font-bold text-violet-400">
                       <Sparkles className="size-3" /> Detalle:
                     </span>
-                    {card.detail_example}
+                    <FormattedText text={card.detail_example} />
                   </div>
                 )}
               </div>
@@ -950,29 +951,28 @@ function SpecialCardEditorDialog({
           </div>
         </div>
 
-        <div>
-          <label className="label text-xs">Uso rápido (1 frase corta para ver de un vistazo)</label>
-          <input
-            className="field h-10 text-sm"
-            maxLength={180}
-            placeholder="Ej. Invierte el orden de valores en esta baza."
-            value={shortEffect}
-            onChange={(e) => setShortEffect(e.target.value)}
-            required
-          />
-        </div>
+        <RichTextField
+          label="Uso rápido (1 frase corta para ver de un vistazo)"
+          labelClassName="text-xs"
+          fieldClassName="h-10 text-sm"
+          multiline={false}
+          maxLength={220}
+          placeholder="Ej. Invierte el orden de valores en esta baza."
+          value={shortEffect}
+          onChange={setShortEffect}
+          required
+        />
 
-        <div>
-          <label className="label text-xs">Ampliación o ejemplo al pulsar «Ver más» (opcional)</label>
-          <textarea
-            rows={3}
-            className="textarea text-xs"
-            maxLength={800}
-            placeholder="Ej. Si se juegan dos cartas de Inversión en la misma baza, sus efectos se anulan."
-            value={detailExample}
-            onChange={(e) => setDetailExample(e.target.value)}
-          />
-        </div>
+        <RichTextField
+          label="Ampliación o ejemplo al pulsar «Ver más» (opcional)"
+          labelClassName="text-xs"
+          fieldClassName="text-xs"
+          rows={3}
+          maxLength={900}
+          placeholder="Ej. Si se juegan dos cartas de Inversión en la misma baza, sus efectos se anulan."
+          value={detailExample}
+          onChange={setDetailExample}
+        />
 
         <div className="grid grid-cols-2 gap-2 pt-1">
           <Button type="button" variant="outline" onClick={onClose}>

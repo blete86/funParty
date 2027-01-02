@@ -36,6 +36,7 @@ import { RulebookPdfDialog } from '../components/RulebookPdfDialog';
 import { SpecialCardsSection } from '../components/SpecialCardsSection';
 import { useConfirm } from '../components/ui/Confirm';
 import { Dialog } from '../components/ui/Dialog';
+import { FormattedText } from '../components/ui/RichText';
 import { keys, useGame, useInvalidate } from '../hooks/queries';
 import { useAiAvailability, useAiRunning, useDeviceAiGeneration, type AiUpdateScope } from '../hooks/useAi';
 import { api } from '../lib/api';
@@ -72,7 +73,7 @@ export function GameRules({
           <p className="text-[11px] font-bold tracking-[0.2em] uppercase" style={{ color: accent }}>
             Objetivo
           </p>
-          <p className="mt-1 text-[15px] text-zinc-100">{game.objective}</p>
+          <p className="mt-1 text-[15px] text-zinc-100"><FormattedText text={game.objective} /></p>
         </div>
       ) : (
         onAiScope && (
@@ -118,7 +119,7 @@ export function GameRules({
                   >
                     {i + 1}
                   </span>
-                  <span>{s}</span>
+                  <span><FormattedText text={s} /></span>
                 </li>
               ))}
             </ol>
@@ -158,7 +159,7 @@ export function GameRules({
             {game.scoring_notes.map((s, i) => (
               <li key={i} className="flex gap-2 text-sm text-zinc-300">
                 <Star className="mt-0.5 size-4 shrink-0" style={{ color: accent }} />
-                <span>{s}</span>
+                <span><FormattedText text={s} /></span>
               </li>
             ))}
           </ul>
@@ -414,7 +415,7 @@ export default function GameDetail() {
             <RotateCcw className="size-3.5" /> Reintentar actualización con IA
           </button>
         )}
-        {game.description && <p className="mt-4 text-[15px] leading-relaxed text-zinc-300">{game.description}</p>}
+        {game.description && <p className="mt-4 text-[15px] leading-relaxed text-zinc-300"><FormattedText text={game.description} /></p>}
       </div>
 
       <div className="space-y-6 px-4">
@@ -695,7 +696,7 @@ export default function GameDetail() {
             game.similar_games.map((item) => (
               <div key={item.name} className="rounded-2xl border border-line bg-surface p-3">
                 <p className="font-bold text-zinc-100">{item.name}</p>
-                <p className="mt-1 text-xs text-zinc-400">{item.reason}</p>
+                <p className="mt-1 text-xs text-zinc-400"><FormattedText text={item.reason} /></p>
               </div>
             ))
           ) : (
