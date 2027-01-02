@@ -104,7 +104,9 @@
         "detail_example": "Si cierras y alguien te empata o tiene menos puntos que tú, tus puntos positivos de esa ronda se duplican (×2)."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "150 cartas",
+    "custom_sections": []
   },
   {
     "name": "Flip 7",
@@ -226,7 +228,9 @@
         "detail_example": "No cuentan para el límite de 7 números distintos ni hacen explotar por duplicado."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "94 cartas",
+    "custom_sections": []
   },
   {
     "name": "La Cuenta",
@@ -311,7 +315,9 @@
     "rules_pdf_text": "",
     "local_pdf_name": null,
     "special_cards": [],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "62 cartas",
+    "custom_sections": []
   },
   {
     "name": "UNO",
@@ -436,7 +442,9 @@
         "detail_example": "Regla del desafío: legalmente solo puedes tirarla si NO tienes ninguna carta del color activo en mesa. El afectado puede desafiarte: si mentías, robas tú las 4; si era legal, él roba 6. Vale 50 puntos."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "108 cartas",
+    "custom_sections": []
   },
   {
     "name": "UNO Team",
@@ -553,7 +561,9 @@
         "detail_example": "Vale 50 puntos en el recuento final de la pareja."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "112 cartas",
+    "custom_sections": []
   },
   {
     "name": "Virus!",
@@ -678,7 +688,9 @@
         "detail_example": "Error Médico intercambia absolutamente TODOS los órganos entre dos jugadores, incluidos los inmunizados."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "68 cartas",
+    "custom_sections": []
   },
   {
     "name": "Pili Pili",
@@ -755,7 +767,9 @@
     "rules_pdf_text": "",
     "local_pdf_name": null,
     "special_cards": [],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "74 cartas",
+    "custom_sections": []
   },
   {
     "name": "Trio",
@@ -841,7 +855,9 @@
         "detail_example": "En modo Picante también puedes ganar al instante reuniendo 2 tríos conectados cuyas cifras sumen o resten 7."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "36 cartas",
+    "custom_sections": []
   },
   {
     "name": "Sushi Go!",
@@ -940,7 +956,9 @@
         "detail_example": "No descartes los Pudines entre rondas."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "108 cartas",
+    "custom_sections": []
   },
   {
     "name": "6 Nimmt!",
@@ -1029,7 +1047,9 @@
         "detail_example": "Los múltiplos de 11 valen 5 bueyes, los múltiplos de 10 valen 3, los terminados en 5 valen 2, y el 55 combina ambos (7 bueyes)."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "104 cartas",
+    "custom_sections": []
   },
   {
     "name": "Love Letter",
@@ -1153,7 +1173,9 @@
         "detail_example": "La Princesa gana cualquier desempate final al ser el valor 8."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "21 cartas",
+    "custom_sections": []
   },
   {
     "name": "Chinchón",
@@ -1223,7 +1245,9 @@
     "rules_pdf_text": "",
     "local_pdf_name": null,
     "special_cards": [],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "40 o 48 cartas",
+    "custom_sections": []
   },
   {
     "name": "Cabo",
@@ -1328,7 +1352,9 @@
         "detail_example": "Cambia tus cartas altas conocidas por el 0 que espiaste a un rival."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "52 cartas",
+    "custom_sections": []
   },
   {
     "name": "Exploding Kittens",
@@ -1455,7 +1481,9 @@
         "detail_example": "Si ves una bomba arriba con Ver el Futuro, usa Saltar o Barajar para esquivarla."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "56 cartas",
+    "custom_sections": []
   },
   {
     "id": "cubilete",
@@ -1539,7 +1567,9 @@
     "rules_pdf_text": "",
     "local_pdf_name": null,
     "special_cards": [],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "5 dados",
+    "custom_sections": []
   },
   {
     "name": "Dominó",
@@ -1615,7 +1645,9 @@
     "rules_pdf_text": "",
     "local_pdf_name": null,
     "special_cards": [],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "28 fichas",
+    "custom_sections": []
   },
   {
     "name": "Exploding Minions",
@@ -1746,7 +1778,9 @@
         "detail_example": "Puede contrarrestarse tirando otro «Va a ser que no» encima."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "72 cartas",
+    "custom_sections": []
   },
   {
     "name": "Flip 7: With a Vengeance",
@@ -1827,7 +1861,9 @@
     "rules_pdf_text": "",
     "local_pdf_name": null,
     "special_cards": [],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "100 cartas",
+    "custom_sections": []
   },
   {
     "name": "Skull King",
@@ -1948,7 +1984,9 @@
         "detail_example": "Clave para clavar apuestas de 0 bazas cuando tienes cartas altas."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "70 cartas",
+    "custom_sections": []
   },
   {
     "name": "Zombie Kittens",
@@ -2049,7 +2087,9 @@
         "detail_example": "Permite influir en la mesa esperando que alguien juegue un Zombie Kitten y te reviva."
       }
     ],
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "61 cartas",
+    "custom_sections": []
   },
   {
     "id": "jungo",
@@ -2147,7 +2187,9 @@
     "hidden": false,
     "ai_status": "ready",
     "ai_error": null,
-    "special_cards_shape": "rect"
+    "special_cards_shape": "rect",
+    "components_text": "72 cartas",
+    "custom_sections": []
   },
   {
     "id": "pili-pili-extra-spicy",
@@ -2392,7 +2434,9 @@
     "sort_order": 21,
     "hidden": false,
     "ai_status": "ready",
-    "ai_error": null
+    "ai_error": null,
+    "components_text": "78 cartas",
+    "custom_sections": []
   },
   {
     "id": "friegas-tu",
@@ -2530,6 +2574,8 @@
     "sort_order": 22,
     "hidden": false,
     "ai_status": "ready",
-    "ai_error": null
+    "ai_error": null,
+    "components_text": "64 cartas",
+    "custom_sections": []
   }
 ]

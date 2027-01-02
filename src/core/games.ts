@@ -1,9 +1,18 @@
-import type { GameDoc, RulePdfLink, SpecialCard, SpecialCardMotif, SpecialCardShape } from '../engine/types';
+import type {
+  CustomGameSection,
+  CustomGameSectionStyle,
+  GameDoc,
+  RulePdfLink,
+  SpecialCard,
+  SpecialCardMotif,
+  SpecialCardShape,
+} from '../engine/types';
 import { ensureVibrantGameColor } from '../lib/utils';
 import { int, str, strList } from './validate';
 
 const MODES = ['points', 'countdown', 'dice_matrix', 'trick_bid'] as const;
 const CARD_SHAPES: readonly SpecialCardShape[] = ['rect', 'square'] as const;
+const SECTION_STYLES: readonly CustomGameSectionStyle[] = ['numbered', 'stars', 'callout', 'inline_box', 'bullets'] as const;
 const WINS = ['high', 'low'] as const;
 const ENDS = ['target', 'rounds', 'manual', 'zero'] as const;
 const ENTRIES = ['round', 'free'] as const;
@@ -44,6 +53,7 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   g.color = ensureVibrantGameColor(g.color, g.name);
   for (const k of ['category', 'description', 'manufacturer', 'objective', 'rules_url', 'duration_text'] as const)
     if (has(k)) g[k] = str(body[k], 2000);
+  if (has('components_text')) g.components_text = str(body.components_text, 80);
   if (has('rules_pdf_url')) g.rules_pdf_url = str(body.rules_pdf_url, 2000);
   if (has('rules_pdfs') && Array.isArray(body.rules_pdfs)) {
     const cleanPdfs: RulePdfLink[] = [];
@@ -127,6 +137,24 @@ export function applyGameFields(base: GameDoc, body: Record<string, unknown>): G
   }
   if (has('image_url')) g.image_url = str(body.image_url, 3_000_000) || null;
   if (has('bgg_id')) g.bgg_id = int(body.bgg_id);
+  if (has('custom_sections') && Array.isArray(body.custom_sections)) {
+    const cleanSections: CustomGameSection[] = [];
+    (body.custom_sections as Record<string, unknown>[]).forEach((raw, idx) => {
+      const title = str(raw?.title, 90);
+      const items = strList(raw?.items, 40, 800);
+      if (!title && !items.length) return;
+      const st = pickEnum(raw?.style, SECTION_STYLES, 'numbered');
+      const rawCol = str(raw?.color, 12);
+      cleanSections.push({
+        id: str(raw?.id, 60) || `sec-${idx + 1}-${Date.now().toString(36)}`,
+        title: title || `Apartado ${idx + 1}`,
+        style: st,
+        ...(rawCol ? { color: rawCol } : {}),
+        items,
+      });
+    });
+    g.custom_sections = cleanSections.slice(0, 25);
+  }
   if (has('similar_games') && Array.isArray(body.similar_games)) {
     g.similar_games = (body.similar_games as Record<string, unknown>[])
       .map((x) => ({ name: str(x?.name, 80), reason: str(x?.reason, 300) }))
@@ -225,6 +253,8 @@ export function blankGame(id: string, sortOrder: number): GameDoc {
     local_pdf_name: null,
     local_pdf_names: [],
     duration_text: '25 min',
+    components_text: '',
+    custom_sections: [],
     similar_games: [],
     special_cards: [],
     special_cards_shape: 'rect',

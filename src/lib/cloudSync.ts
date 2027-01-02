@@ -340,6 +340,8 @@ function hasUserCustomizationsOverSeed(g: GameDoc): boolean {
   if (Boolean(g.rules_pdf_url?.trim()) || Boolean(g.rules_pdfs?.length) || Boolean(g.rules_pdf_text?.trim()) || Boolean(g.local_pdf_name) || Boolean(g.local_pdf_names?.length)) return true;
   if (Boolean(g.deleted_card_ids?.length) || Boolean(g.deleted_images?.length) || Boolean(g.deleted_pdf_urls?.length)) return true;
   if (JSON.stringify(g.special_cards ?? []) !== JSON.stringify(seed.special_cards ?? [])) return true;
+  if ((g.components_text || '') !== (seed.components_text || '')) return true;
+  if ((g.custom_sections?.length ?? 0) > 0) return true;
   if (g.description !== seed.description || g.objective !== seed.objective) return true;
   if (JSON.stringify(g.rules ?? []) !== JSON.stringify(seed.rules ?? [])) return true;
   if (JSON.stringify(g.setup ?? []) !== JSON.stringify(seed.setup ?? [])) return true;
@@ -495,6 +497,8 @@ function mergeTwoGameDocs(l: GameDoc, r: GameDoc, lastSyncTs = 0): GameDoc {
     ...newer,
     images: authoritativeImages,
     image_url: authoritativeCover,
+    components_text: newer.components_text || older.components_text || '',
+    custom_sections: newer.custom_sections ?? older.custom_sections ?? [],
     special_cards: [...baseCards, ...extraOlderCards],
     deleted_card_ids: [...mergedDeletedCardIds].slice(-150),
     deleted_images: [...mergedDeletedImages].slice(-120),

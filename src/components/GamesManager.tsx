@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpDown, Check, Clock, Eye, EyeOff, Loader2, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpDown, Check, Clock, Dices, Eye, EyeOff, Layers, Loader2, Pencil, Plus, Search, SlidersHorizontal, Sparkles, Users, X } from 'lucide-react';
 import { useAppearance } from '../lib/themes';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -607,6 +607,16 @@ export function GamesManager() {
                         {g.duration_text && (
                           <span className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-1.5 py-0.5">
                             <Clock className="size-3 text-zinc-400" /> {g.duration_text}
+                          </span>
+                        )}
+                        {g.components_text?.trim() && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-1.5 py-0.5">
+                            {g.mode === 'dice_matrix' || /\bdados?\b/i.test(g.components_text) ? (
+                              <Dices className="size-3 text-zinc-400" />
+                            ) : (
+                              <Layers className="size-3 text-zinc-400" />
+                            )}{' '}
+                            {g.components_text.trim()}
                           </span>
                         )}
                       </div>

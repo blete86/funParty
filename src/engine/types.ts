@@ -30,6 +30,17 @@ export type SpecialCardMotif =
   | 'bonus'
   | 'star';
 
+export type CustomGameSectionStyle = 'numbered' | 'stars' | 'callout' | 'inline_box' | 'bullets';
+
+export interface CustomGameSection {
+  id: string;
+  title: string;
+  style: CustomGameSectionStyle;
+  /** Color hexadecimal opcional del apartado (si no se fija usa el color principal del juego). */
+  color?: string;
+  items: string[];
+}
+
 export interface RulePdfLink {
   id: string;
   title: string;
@@ -170,6 +181,10 @@ export interface GameDoc {
   local_pdf_name?: string | null;
   local_pdf_names?: string[];
   duration_text: string;
+  /** Número de cartas, dados o fichas del juego (ej. "108 cartas", "5 dados", "28 fichas"). */
+  components_text?: string;
+  /** Apartados adicionales creados manualmente para mostrarse bajo "En Fun Party" al pulsar «Ver más». */
+  custom_sections?: CustomGameSection[];
   similar_games: { name: string; reason: string }[];
   special_cards?: SpecialCard[];
   /** Formato fijo de las miniaturas de cartas especiales: 'rect' (4:5 por defecto) o 'square' (1:1 cuadrada). */

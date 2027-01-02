@@ -77,6 +77,7 @@ export type AiSheet = Partial<
     | 'teams'
     | 'color'
     | 'duration_text'
+    | 'components_text'
     | 'similar_games'
     | 'special_cards'
     | 'special_cards_shape'

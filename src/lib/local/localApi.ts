@@ -25,6 +25,9 @@ const blockedByViewOnly = () =>
 
 function describeGameUpdate(prev: GameDoc, body: Partial<Game>): string {
   const gName = prev.name || 'juego';
+  if (Array.isArray(body.custom_sections)) {
+    return `Apartados personalizados actualizados en ${gName}`;
+  }
   if (Array.isArray(body.special_cards)) {
     const prevCards = prev.special_cards ?? [];
     const nextCards = body.special_cards;

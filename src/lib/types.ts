@@ -1,4 +1,6 @@
 import type {
+  CustomGameSection,
+  CustomGameSectionStyle,
   Entry,
   MatchOrigin,
   RulePdfLink,
@@ -7,7 +9,16 @@ import type {
   SpecialCardShape,
 } from '../engine/types';
 
-export type { Entry, MatchOrigin, RulePdfLink, SpecialCard, SpecialCardMotif, SpecialCardShape };
+export type {
+  CustomGameSection,
+  CustomGameSectionStyle,
+  Entry,
+  MatchOrigin,
+  RulePdfLink,
+  SpecialCard,
+  SpecialCardMotif,
+  SpecialCardShape,
+};
 export type ScoreMode = 'points' | 'countdown' | 'dice_matrix' | 'trick_bid';
 export type WinCondition = 'high' | 'low';
 export type EndType = 'target' | 'rounds' | 'manual' | 'zero';
@@ -47,6 +58,8 @@ export interface Game {
   local_pdf_name?: string | null;
   local_pdf_names?: string[];
   duration_text: string;
+  components_text?: string;
+  custom_sections?: CustomGameSection[];
   similar_games: { name: string; reason: string }[];
   special_cards?: SpecialCard[];
   special_cards_shape?: SpecialCardShape;

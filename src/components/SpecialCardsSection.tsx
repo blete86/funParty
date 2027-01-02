@@ -3,7 +3,6 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronUp,
-  GripVertical,
   ImagePlus,
   Layers,
   Pencil,
@@ -366,19 +365,41 @@ export function SpecialCardsSection({
     await saveCardsList(withoutSource);
   }
 
-  function handleTouchGripStart(cardId: string) {
-    if (!editable || search.trim()) return;
-    touchDragIdRef.current = cardId;
-    dropTargetRef.current = null;
-    setDraggedCardId(cardId);
-    setDropTargetId(null);
+  const touchPressTimerRef = useRef<number | null>(null);
+  const touchOriginRef = useRef<{ x: number; y: number } | null>(null);
+
+  function clearTouchPressTimer() {
+    if (touchPressTimerRef.current !== null) {
+      window.clearTimeout(touchPressTimerRef.current);
+      touchPressTimerRef.current = null;
+    }
   }
 
-  function handleTouchGripMove(e: React.TouchEvent) {
-    const activeId = touchDragIdRef.current;
-    if (!activeId) return;
+  function handleCardTouchStart(e: React.TouchEvent, cardId: string, canDrag: boolean) {
+    if (!canDrag) return;
+    const t = e.touches[0];
+    if (!t) return;
+    touchOriginRef.current = { x: t.clientX, y: t.clientY };
+    clearTouchPressTimer();
+    touchPressTimerRef.current = window.setTimeout(() => {
+      touchDragIdRef.current = cardId;
+      dropTargetRef.current = null;
+      setDraggedCardId(cardId);
+      setDropTargetId(null);
+    }, 260);
+  }
+
+  function handleCardTouchMove(e: React.TouchEvent) {
     const touch = e.touches[0];
     if (!touch) return;
+    if (!touchDragIdRef.current) {
+      const orig = touchOriginRef.current;
+      if (orig && (Math.abs(touch.clientX - orig.x) > 10 || Math.abs(touch.clientY - orig.y) > 10)) {
+        clearTouchPressTimer();
+      }
+      return;
+    }
+    const activeId = touchDragIdRef.current;
     const el = document.elementFromPoint(touch.clientX, touch.clientY);
     const dropHost = el?.closest('[data-special-card-drop-id]') as HTMLElement | null;
     const foundId = dropHost?.dataset.specialCardDropId ?? null;
@@ -389,12 +410,14 @@ export function SpecialCardsSection({
     }
   }
 
-  function handleTouchGripEnd() {
+  function handleCardTouchEnd() {
+    clearTouchPressTimer();
+    touchOriginRef.current = null;
     const activeId = touchDragIdRef.current;
     const target = dropTargetRef.current;
     if (activeId && target && activeId !== target) {
       void handleDropReorder(activeId, target);
-    } else {
+    } else if (activeId) {
       touchDragIdRef.current = null;
       dropTargetRef.current = null;
       setDraggedCardId(null);
@@ -496,11 +519,6 @@ export function SpecialCardsSection({
         <p className="py-4 text-center text-xs text-zinc-500">Ninguna carta coincide con «{search}».</p>
       ) : (
         <div className="space-y-2">
-          {editable && cards.length > 1 && !search.trim() && (
-            <p className="text-[11px] text-zinc-400">
-              💡 Pincha y arrastra cualquier carta sobre otra para colocarla delante (y desplazar las demás una posición).
-            </p>
-          )}
           <div className="grid grid-cols-1 gap-2.5 min-[500px]:grid-cols-2">
           {filtered.map((card) => {
             const realIdx = cards.findIndex((x) => x.id === card.id);
@@ -541,6 +559,10 @@ export function SpecialCardsSection({
                   setDraggedCardId(null);
                   setDropTargetId(null);
                 }}
+                onTouchStart={(e) => handleCardTouchStart(e, card.id, canDrag)}
+                onTouchMove={handleCardTouchMove}
+                onTouchEnd={handleCardTouchEnd}
+                onTouchCancel={handleCardTouchEnd}
                 className={cn(
                   'card relative flex flex-col justify-between p-3 transition-all',
                   canDrag && 'cursor-grab active:cursor-grabbing',
@@ -551,25 +573,10 @@ export function SpecialCardsSection({
               >
                 {isDropTarget && (
                   <div className="mb-2 flex items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-2 py-1 text-[10px] font-extrabold tracking-wide text-white shadow">
-                    ↑ Se colocará aquí encima (desplaza esta y las siguientes)
+                    ↑ Se colocará aquí encima
                   </div>
                 )}
-                <div className="flex items-start gap-2.5">
-                  {canDrag && (
-                    <div
-                      role="button"
-                      tabIndex={-1}
-                      aria-label={`Arrastrar ${card.name} para cambiar orden`}
-                      title="Pincha y arrastra para mover esta carta"
-                      onTouchStart={() => handleTouchGripStart(card.id)}
-                      onTouchMove={handleTouchGripMove}
-                      onTouchEnd={handleTouchGripEnd}
-                      onTouchCancel={handleTouchGripEnd}
-                      className="-ml-1 flex h-10 w-5 shrink-0 touch-none items-center justify-center rounded-lg text-zinc-500 hover:bg-surface-2 hover:text-zinc-200"
-                    >
-                      <GripVertical className="size-4" />
-                    </div>
-                  )}
+                <div className="flex items-start gap-3">
                   <button
                     type="button"
                     onClick={() =>

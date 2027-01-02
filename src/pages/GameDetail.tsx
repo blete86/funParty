@@ -1,12 +1,16 @@
 import {
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Dices,
   ExternalLink,
   Eye,
   EyeOff,
   FileText,
   Gamepad2,
   ImageIcon,
+  Layers,
   Loader2,
   Play,
   RotateCcw,
@@ -19,12 +23,12 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { GlobalQuickControls, useIsWideShell } from '../components/AppShell';
-import { GameFormDialog } from '../components/GameFormDialog';
+import { CustomGameSectionRenderer, GameFormDialog } from '../components/GameFormDialog';
 import { GameIcon } from '../components/GameIcon';
 import { ImagesDialog } from '../components/ImagesDialog';
 import { ResilientGameImg } from '../components/ResilientGameImg';
@@ -50,6 +54,13 @@ export function GameRules({
   aiBusy?: boolean;
 }) {
   const accent = ensureVibrantGameColor(game.color, game.name);
+  const [showMoreSections, setShowMoreSections] = useState(false);
+  useEffect(() => {
+    setShowMoreSections(false);
+  }, [game.id]);
+  const extraSections = (game.custom_sections ?? []).filter(
+    (s) => Boolean(s.title?.trim()) || (s.items?.length ?? 0) > 0,
+  );
 
   return (
     <div className="space-y-6">
@@ -151,12 +162,6 @@ export function GameRules({
               </li>
             ))}
           </ul>
-          <p className="mt-4 rounded-xl border border-line bg-surface px-3 py-2.5 text-sm text-zinc-300">
-            <span className="text-[11px] font-bold tracking-wider uppercase" style={{ color: accent }}>
-              En Fun Party
-            </span>{' '}
-            · {gameRule(game)}
-          </p>
         </section>
       ) : (
         onAiScope && (
@@ -170,6 +175,47 @@ export function GameRules({
           </button>
         )
       )}
+
+      {/* Resumen "En Fun Party" + botón desplegable "Ver más" con los apartados manuales adicionales */}
+      <div className="space-y-3">
+        <p className="rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-zinc-300">
+          <span className="text-[11px] font-bold tracking-wider uppercase" style={{ color: accent }}>
+            En Fun Party
+          </span>{' '}
+          · {gameRule(game)}
+        </p>
+
+        {extraSections.length > 0 && (
+          <div className="space-y-4">
+            <button
+              type="button"
+              onClick={() => setShowMoreSections((v) => !v)}
+              aria-expanded={showMoreSections}
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface/80 px-4 text-xs font-bold text-zinc-200 transition-colors hover:bg-surface-2"
+            >
+              {showMoreSections ? (
+                <>
+                  Ver menos <ChevronUp className="size-4" style={{ color: accent }} />
+                </>
+              ) : (
+                <>
+                  Ver más ({extraSections.length}{' '}
+                  {extraSections.length === 1 ? 'apartado adicional' : 'apartados adicionales'}){' '}
+                  <ChevronDown className="size-4" style={{ color: accent }} />
+                </>
+              )}
+            </button>
+
+            {showMoreSections && (
+              <div className="space-y-5 pt-1">
+                {extraSections.map((sec) => (
+                  <CustomGameSectionRenderer key={sec.id} section={sec} fallbackColor={accent} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       {game.rules_url && (
         <a
@@ -335,6 +381,16 @@ export default function GameDetail() {
               {game.duration_text && (
                 <span className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface/80 px-2.5 py-1 text-xs font-medium text-zinc-200">
                   <Clock className="size-3.5" style={{ color: accent }} /> ~{game.duration_text}
+                </span>
+              )}
+              {game.components_text?.trim() && (
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface/80 px-2.5 py-1 text-xs font-medium text-zinc-200">
+                  {game.mode === 'dice_matrix' || /dados?/i.test(game.components_text) ? (
+                    <Dices className="size-3.5" style={{ color: accent }} />
+                  ) : (
+                    <Layers className="size-3.5" style={{ color: accent }} />
+                  )}
+                  {game.components_text.trim()}
                 </span>
               )}
             </div>

@@ -41,6 +41,10 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
   const [brokenSet, setBrokenSet] = useState<Set<string>>(new Set());
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [draggedImgIdx, setDraggedImgIdx] = useState<number | null>(null);
+  const [dropTargetImgIdx, setDropTargetImgIdx] = useState<number | '__END__' | null>(null);
+  const touchDragIdxRef = useRef<number | null>(null);
+  const touchDropTargetRef = useRef<number | '__END__' | null>(null);
   const dragDepthRef = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const invalidate = useInvalidate();
@@ -84,6 +88,93 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
     const next = [...game.images];
     [next[index], next[targetIdx]] = [next[targetIdx], next[index]];
     await save(next, game.image_url);
+  }
+
+  async function reorderImageByDrag(sourceIdx: number, targetIdx: number | '__END__') {
+    setDraggedImgIdx(null);
+    setDropTargetImgIdx(null);
+    touchDragIdxRef.current = null;
+    touchDropTargetRef.current = null;
+
+    if (sourceIdx < 0 || sourceIdx >= game.images.length || sourceIdx === targetIdx) return;
+    const movingSrc = game.images[sourceIdx];
+
+    if (targetIdx === '__END__') {
+      if (sourceIdx === game.images.length - 1) return;
+      const next = [...game.images.filter((_, i) => i !== sourceIdx), movingSrc];
+      await save(next, game.image_url);
+      return;
+    }
+
+    if (targetIdx < 0 || targetIdx >= game.images.length) return;
+    const without = game.images.filter((_, i) => i !== sourceIdx);
+    const insertAt = sourceIdx === targetIdx - 1 ? targetIdx : sourceIdx < targetIdx ? targetIdx - 1 : targetIdx;
+    without.splice(insertAt, 0, movingSrc);
+
+    if (without.every((u, i) => u === game.images[i])) return;
+    await save(without, game.image_url);
+  }
+
+  const imgTouchTimerRef = useRef<number | null>(null);
+  const imgTouchOrigRef = useRef<{ x: number; y: number } | null>(null);
+
+  function clearImgTouchTimer() {
+    if (imgTouchTimerRef.current !== null) {
+      window.clearTimeout(imgTouchTimerRef.current);
+      imgTouchTimerRef.current = null;
+    }
+  }
+
+  function handleTouchImgStart(e: React.TouchEvent, idx: number, canDrag: boolean) {
+    if (!canDrag) return;
+    const t = e.touches[0];
+    if (!t) return;
+    imgTouchOrigRef.current = { x: t.clientX, y: t.clientY };
+    clearImgTouchTimer();
+    imgTouchTimerRef.current = window.setTimeout(() => {
+      touchDragIdxRef.current = idx;
+      touchDropTargetRef.current = null;
+      setDraggedImgIdx(idx);
+      setDropTargetImgIdx(null);
+    }, 260);
+  }
+
+  function handleTouchImgMove(e: React.TouchEvent) {
+    const touch = e.touches[0];
+    if (!touch) return;
+    if (touchDragIdxRef.current === null) {
+      const orig = imgTouchOrigRef.current;
+      if (orig && (Math.abs(touch.clientX - orig.x) > 10 || Math.abs(touch.clientY - orig.y) > 10)) {
+        clearImgTouchTimer();
+      }
+      return;
+    }
+    const activeIdx = touchDragIdxRef.current;
+    const el = document.elementFromPoint(touch.clientX, touch.clientY);
+    const host = el?.closest('[data-game-img-drop-idx]') as HTMLElement | null;
+    const rawAttr = host?.dataset.gameImgDropIdx ?? null;
+    const parsed: number | '__END__' | null =
+      rawAttr === '__END__' ? '__END__' : rawAttr !== null ? Number(rawAttr) : null;
+    const nextTarget = parsed !== null && parsed !== activeIdx ? parsed : null;
+    if (touchDropTargetRef.current !== nextTarget) {
+      touchDropTargetRef.current = nextTarget;
+      setDropTargetImgIdx(nextTarget);
+    }
+  }
+
+  function handleTouchImgEnd() {
+    clearImgTouchTimer();
+    imgTouchOrigRef.current = null;
+    const activeIdx = touchDragIdxRef.current;
+    const target = touchDropTargetRef.current;
+    if (activeIdx !== null && target !== null && activeIdx !== target) {
+      void reorderImageByDrag(activeIdx, target);
+    } else if (activeIdx !== null) {
+      touchDragIdxRef.current = null;
+      touchDropTargetRef.current = null;
+      setDraggedImgIdx(null);
+      setDropTargetImgIdx(null);
+    }
   }
 
   async function onFiles(files: FileList | File[] | null) {
@@ -248,31 +339,40 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
     toast('Imagen eliminada');
   }
 
+  const isInternalReorderDrag = (e: React.DragEvent) =>
+    draggedImgIdx !== null || Array.from(e.dataTransfer?.types ?? []).includes('application/x-funparty-img-idx');
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title={`Imágenes de ${game.name}`}
-      description="★ = portada principal · Usa ◀ ▶ para ordenar las fotos de la ficha."
-      className="max-w-md"
+      description="★ = portada principal · Pincha y arrastra cualquier foto (o usa ◀ ▶) para cambiar su orden."
+      className="max-w-md sm:max-w-xl"
     >
       <div
         className="space-y-3.5 pt-2"
         onDragEnter={(e) => {
+          if (isInternalReorderDrag(e)) return;
           e.preventDefault();
           dragDepthRef.current += 1;
           setDragging(true);
         }}
         onDragOver={(e) => {
+          if (isInternalReorderDrag(e)) return;
           e.preventDefault();
           if (!dragging) setDragging(true);
         }}
         onDragLeave={(e) => {
+          if (isInternalReorderDrag(e)) return;
           e.preventDefault();
           dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
           if (dragDepthRef.current === 0) setDragging(false);
         }}
-        onDrop={(e) => void handleDrop(e)}
+        onDrop={(e) => {
+          if (isInternalReorderDrag(e)) return;
+          void handleDrop(e);
+        }}
         onPaste={(e) => {
           const items = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'));
           if (items.length > 0) {
@@ -282,42 +382,98 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
         }}
       >
         {game.images.length > 0 && (
-          <div className="grid grid-cols-3 gap-2">
-            {game.images.map((src, idx) => {
-              const isCover = game.image_url === src;
-              const isBroken = brokenSet.has(src);
-              return (
-                <div
-                  key={`${idx}-${src.slice(0, 80)}`}
-                  className={cn(
-                    'relative aspect-square overflow-hidden rounded-2xl border-2 bg-surface-2',
-                    isCover ? 'border-violet-500' : isBroken ? 'border-rose-500/60' : 'border-line',
-                  )}
-                >
-                  <span className="absolute top-1 left-1 z-10 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
-                    #{idx + 1}
-                  </span>
+          <div className="space-y-2">
+            <div className="grid grid-cols-3 gap-2.5">
+              {game.images.map((src, idx) => {
+                const isCover = game.image_url === src;
+                const isBroken = brokenSet.has(src);
+                const canDragImg = game.images.length > 1;
+                const isBeingDragged = draggedImgIdx === idx;
+                const isDropTarget = draggedImgIdx !== null && draggedImgIdx !== idx && dropTargetImgIdx === idx;
 
-                  {isBroken ? (
-                    <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center text-[10px] text-rose-400">
-                      Enlace roto
-                    </div>
-                  ) : (
-                    <ResilientGameImg
-                      src={src}
-                      onLoadSuccess={() => {
-                        if (brokenSet.has(src)) {
-                          setBrokenSet((prev) => {
-                            const next = new Set(prev);
-                            next.delete(src);
-                            return next;
-                          });
-                        }
-                      }}
-                      onAllFailed={() => setBrokenSet((prev) => new Set(prev).add(src))}
-                      className="h-full w-full object-contain p-1"
-                    />
-                  )}
+                return (
+                  <div
+                    key={`${idx}-${src.slice(0, 80)}`}
+                    data-game-img-drop-idx={String(idx)}
+                    draggable={canDragImg}
+                    onDragStart={(e) => {
+                      if (!canDragImg) return;
+                      e.stopPropagation();
+                      setDraggedImgIdx(idx);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('application/x-funparty-img-idx', String(idx));
+                      e.dataTransfer.setData('text/plain', String(idx));
+                    }}
+                    onDragOver={(e) => {
+                      if (!canDragImg || draggedImgIdx === null || draggedImgIdx === idx) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dropTargetImgIdx !== idx) setDropTargetImgIdx(idx);
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node | null) && dropTargetImgIdx === idx) {
+                        setDropTargetImgIdx(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (!canDragImg || draggedImgIdx === null) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void reorderImageByDrag(draggedImgIdx, idx);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedImgIdx(null);
+                      setDropTargetImgIdx(null);
+                    }}
+                    onTouchStart={(e) => handleTouchImgStart(e, idx, canDragImg)}
+                    onTouchMove={handleTouchImgMove}
+                    onTouchEnd={handleTouchImgEnd}
+                    onTouchCancel={handleTouchImgEnd}
+                    className={cn(
+                      'relative aspect-square overflow-hidden rounded-2xl border-2 bg-surface-2 transition-all select-none',
+                      canDragImg && 'cursor-grab active:cursor-grabbing',
+                      isBeingDragged && 'scale-95 border-dashed border-violet-400/60 opacity-45',
+                      isDropTarget
+                        ? 'scale-[1.03] border-violet-400 ring-2 ring-violet-400 shadow-[0_0_20px_-4px_var(--color-violet-500)]'
+                        : isCover
+                          ? 'border-violet-500'
+                          : isBroken
+                            ? 'border-rose-500/60'
+                            : 'border-line',
+                    )}
+                  >
+                    {isDropTarget && (
+                      <div className="pointer-events-none absolute inset-x-1 top-8 z-20 rounded-md bg-violet-600/95 py-0.5 text-center text-[9px] font-extrabold text-white shadow">
+                        Colocar aquí
+                      </div>
+                    )}
+
+                    <span className="absolute top-1 left-1 z-10 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                      #{idx + 1}
+                    </span>
+
+                    {isBroken ? (
+                      <div className="flex h-full w-full flex-col items-center justify-center p-2 text-center text-[10px] text-rose-400">
+                        Enlace roto
+                      </div>
+                    ) : (
+                      <ResilientGameImg
+                        src={src}
+                        draggable={false}
+                        onLoadSuccess={() => {
+                          if (brokenSet.has(src)) {
+                            setBrokenSet((prev) => {
+                              const next = new Set(prev);
+                              next.delete(src);
+                              return next;
+                            });
+                          }
+                        }}
+                        onAllFailed={() => setBrokenSet((prev) => new Set(prev).add(src))}
+                        className="h-full w-full object-contain p-1"
+                      />
+                    )}
 
                   <div className="absolute top-1 right-1 z-10 flex gap-1">
                     <button
@@ -364,9 +520,38 @@ export function ImagesDialog({ game, open, onClose }: { game: Game; open: boolea
                       </button>
                     </div>
                   )}
-                </div>
-              );
-            })}
+                  </div>
+                );
+              })}
+            </div>
+
+            {draggedImgIdx !== null && game.images.length > 1 && (
+              <div
+                data-game-img-drop-idx="__END__"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dropTargetImgIdx !== '__END__') setDropTargetImgIdx('__END__');
+                }}
+                onDragLeave={() => {
+                  if (dropTargetImgIdx === '__END__') setDropTargetImgIdx(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (draggedImgIdx !== null) void reorderImageByDrag(draggedImgIdx, '__END__');
+                }}
+                className={cn(
+                  'flex h-9 items-center justify-center rounded-xl border-2 border-dashed text-xs font-bold transition-colors',
+                  dropTargetImgIdx === '__END__'
+                    ? 'border-violet-400 bg-violet-500/20 text-violet-100'
+                    : 'border-line-strong bg-surface-2/40 text-zinc-400',
+                )}
+              >
+                → Soltar aquí para enviar al final de la galería
+              </div>
+            )}
           </div>
         )}
 

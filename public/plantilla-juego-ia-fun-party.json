@@ -1,7 +1,7 @@
 {
   "_schema": "fun-party-game-template-v3",
   "_app": "Fun Party",
-  "_app_version": "5.0.0",
+  "_app_version": "5.5.0",
   "_instrucciones_para_la_IA": {
     "rol_y_objetivo": "Actúa como un experto documentalista de juegos de mesa y cartas. Tu tarea es rellenar esta plantilla JSON con los datos oficiales, verificados y en español de España del juego (o juegos) que te pida el usuario, para importarlos directamente en la aplicación Fun Party.",
     "entrega_obligatoria": "DEBES DEVOLVER EL RESULTADO COMO UN ARCHIVO .JSON DESCARGABLE (por ejemplo: nombre-del-juego-funparty.json) codificado en UTF-8, con JSON 100 % válido (sin comentarios // ni comas finales). Conserva la matriz \"games\" con 1 objeto por cada juego solicitado (puedes eliminar este bloque \"_instrucciones_para_la_IA\" o dejarlo, la app acepta ambos).",
@@ -21,7 +21,9 @@
       "rules": "Array de ENTRE 4 Y 7 pasos claros, ordenados y directos explicando el turno y desarrollo. PROHIBIDO reglamentos eternos: máximo 175 caracteres por paso.",
       "scoring_notes": "Array de ENTRE 2 Y 5 notas concisas sobre cómo se puntúa o desempata (máximo 150 caracteres por nota).",
       "similar_games": "Array de EXACTAMENTE 3 juegos similares: [{\"name\": \"Título\", \"reason\": \"1 frase de máx. 110 caracteres\"}].",
-      "aliases": "Array de 2 a 5 variantes o sinónimos de cómo pronunciaría el usuario el juego por voz en español."
+      "aliases": "Array de 2 a 5 variantes o sinónimos de cómo pronunciaría el usuario el juego por voz en español.",
+      "components_text": "Cantidad oficial de cartas, dados o fichas del juego en formato corto (ej. \"108 cartas\", \"168 cartas\", \"5 dados\", \"28 fichas\").",
+      "custom_sections": "Array opcional de apartados adicionales (ej. variantes oficiales, desempates especiales o modos extra) que aparecerán debajo de \"En Fun Party\" al pulsar «Ver más»: [{\"id\": \"sec-1\", \"title\": \"Variante Oficial\", \"style\": \"numbered\" | \"stars\" | \"callout\" | \"inline_box\" | \"bullets\", \"color\": \"#F59E0B\", \"items\": [\"Paso o nota 1\", \"Paso o nota 2\"]}]. Si no hacen falta, pon []."
     },
     "configuracion_del_motor_de_puntuacion": {
       "mode": "Usa \"points\" si se suman/restan puntos, cacharros o victorias; \"trick_bid\" si cada jugador apuesta cuántas bazas cree que va a ganar (0 a 7+) y recibe puntos de penalización por la diferencia entre su apuesta y las bazas ganadas (como Pili Pili o Pili Pili Extra Spicy); \"countdown\" si se empieza con un saldo/presupuesto que baja hasta 0; \"dice_matrix\" solo para póker de dados por símbolos.",
@@ -134,7 +136,9 @@
         }
       ],
       "rules_pdfs": [],
-      "special_cards_shape": "rect"
+      "special_cards_shape": "rect",
+      "components_text": "108 cartas",
+      "custom_sections": []
     }
   ]
 }

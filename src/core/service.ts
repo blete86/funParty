@@ -156,6 +156,21 @@ export function createService(repo: Repo, seedGames: () => GameDoc[]) {
         }
         repo.setSetting('__migrated_trick_bid_v50', '1', { silent: true });
       }
+      const migComponentsV55 = repo.getSetting('__migrated_components_text_v55');
+      if (!migComponentsV55) {
+        for (const sg of seedGames()) {
+          if (!sg.components_text) continue;
+          const cur = repo.get<GameDoc>('games', sg.id);
+          if (cur && !cur.components_text) {
+            repo.put(
+              'games',
+              { ...cur, components_text: sg.components_text, updated_at: cur.updated_at ?? epochIso },
+              { preserveTimestamp: true },
+            );
+          }
+        }
+        repo.setSetting('__migrated_components_text_v55', '1', { silent: true });
+      }
       // Insertar juegos nuevos del catálogo oficial solo si NO fueron eliminados explícitamente por el usuario
       const currentByNorm = new Set(repo.all<GameDoc>('games').map((x) => norm(x.name)));
       for (const sg of seedGames()) {
