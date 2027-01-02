@@ -48,6 +48,7 @@ export function ResilientGameImg({
   className,
   style,
   loading = 'lazy',
+  draggable,
   onLoadSuccess,
   onAllFailed,
 }: {
@@ -56,6 +57,7 @@ export function ResilientGameImg({
   className?: string;
   style?: React.CSSProperties;
   loading?: 'lazy' | 'eager';
+  draggable?: boolean;
   onLoadSuccess?: () => void;
   onAllFailed?: () => void;
 }) {
@@ -75,6 +77,7 @@ export function ResilientGameImg({
       src={active.url}
       alt={alt}
       loading={loading}
+      draggable={draggable}
       referrerPolicy={active.noReferrer ? 'no-referrer' : undefined}
       style={style}
       className={className}

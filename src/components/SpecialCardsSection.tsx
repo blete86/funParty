@@ -3,6 +3,7 @@ import {
   ArrowUp,
   ChevronDown,
   ChevronUp,
+  GripVertical,
   ImagePlus,
   Layers,
   Pencil,
@@ -232,6 +233,7 @@ export function SpecialCardThumbnail({
           src={card.image}
           alt={card.name}
           onAllFailed={() => setImgFailed(true)}
+          draggable={false}
           className="block h-full w-full object-fill"
         />
       </div>
@@ -286,6 +288,10 @@ export function SpecialCardsSection({
   const [search, setSearch] = useState('');
   const [editingCard, setEditingCard] = useState<SpecialCard | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | '__END__' | null>(null);
+  const touchDragIdRef = useRef<string | null>(null);
+  const dropTargetRef = useRef<string | '__END__' | null>(null);
   const invalidate = useInvalidate();
   const confirm = useConfirm();
 
@@ -326,6 +332,74 @@ export function SpecialCardsSection({
     const copy = [...cards];
     [copy[idx], copy[target]] = [copy[target], copy[idx]];
     await saveCardsList(copy);
+  }
+
+  async function handleDropReorder(sourceId: string, targetId: string | '__END__') {
+    setDraggedCardId(null);
+    setDropTargetId(null);
+    touchDragIdRef.current = null;
+    dropTargetRef.current = null;
+
+    if (!editable || sourceId === targetId) return;
+    const origSourceIdx = cards.findIndex((c) => c.id === sourceId);
+    if (origSourceIdx < 0) return;
+    const movingCard = cards[origSourceIdx];
+
+    if (targetId === '__END__') {
+      if (origSourceIdx === cards.length - 1) return;
+      const next = [...cards.filter((c) => c.id !== sourceId), movingCard];
+      await saveCardsList(next);
+      return;
+    }
+
+    const origTargetIdx = cards.findIndex((c) => c.id === targetId);
+    if (origTargetIdx < 0) return;
+
+    const withoutSource = cards.filter((c) => c.id !== sourceId);
+    const newTargetIdx = withoutSource.findIndex((c) => c.id === targetId);
+    // Si arrastras una carta justo sobre la inmediatamente siguiente, la coloca detrás para que el gesto tenga efecto;
+    // en cualquier otro caso la inserta justo POR ENCIMA (delante) de la carta destino desplazando hacia abajo el resto.
+    const insertAt = origSourceIdx === origTargetIdx - 1 ? newTargetIdx + 1 : newTargetIdx;
+    withoutSource.splice(insertAt, 0, movingCard);
+
+    if (withoutSource.every((c, i) => c.id === cards[i]?.id)) return;
+    await saveCardsList(withoutSource);
+  }
+
+  function handleTouchGripStart(cardId: string) {
+    if (!editable || search.trim()) return;
+    touchDragIdRef.current = cardId;
+    dropTargetRef.current = null;
+    setDraggedCardId(cardId);
+    setDropTargetId(null);
+  }
+
+  function handleTouchGripMove(e: React.TouchEvent) {
+    const activeId = touchDragIdRef.current;
+    if (!activeId) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    const el = document.elementFromPoint(touch.clientX, touch.clientY);
+    const dropHost = el?.closest('[data-special-card-drop-id]') as HTMLElement | null;
+    const foundId = dropHost?.dataset.specialCardDropId ?? null;
+    const nextTarget = foundId && foundId !== activeId ? foundId : null;
+    if (dropTargetRef.current !== nextTarget) {
+      dropTargetRef.current = nextTarget;
+      setDropTargetId(nextTarget);
+    }
+  }
+
+  function handleTouchGripEnd() {
+    const activeId = touchDragIdRef.current;
+    const target = dropTargetRef.current;
+    if (activeId && target && activeId !== target) {
+      void handleDropReorder(activeId, target);
+    } else {
+      touchDragIdRef.current = null;
+      dropTargetRef.current = null;
+      setDraggedCardId(null);
+      setDropTargetId(null);
+    }
   }
 
   async function handleDelete(card: SpecialCard): Promise<boolean> {
@@ -421,13 +495,81 @@ export function SpecialCardsSection({
       ) : filtered.length === 0 ? (
         <p className="py-4 text-center text-xs text-zinc-500">Ninguna carta coincide con «{search}».</p>
       ) : (
-        <div className="grid grid-cols-1 gap-2.5 min-[500px]:grid-cols-2">
+        <div className="space-y-2">
+          {editable && cards.length > 1 && !search.trim() && (
+            <p className="text-[11px] text-zinc-400">
+              💡 Pincha y arrastra cualquier carta sobre otra para colocarla delante (y desplazar las demás una posición).
+            </p>
+          )}
+          <div className="grid grid-cols-1 gap-2.5 min-[500px]:grid-cols-2">
           {filtered.map((card) => {
             const realIdx = cards.findIndex((x) => x.id === card.id);
             const isOpen = expandedIds.has(card.id);
+            const canDrag = editable && cards.length > 1 && !search.trim();
+            const isBeingDragged = draggedCardId === card.id;
+            const isDropTarget = Boolean(draggedCardId && draggedCardId !== card.id && dropTargetId === card.id);
+
             return (
-              <div key={card.id} className="card flex flex-col justify-between p-3 transition-colors">
-                <div className="flex items-start gap-3">
+              <div
+                key={card.id}
+                data-special-card-drop-id={card.id}
+                draggable={canDrag}
+                onDragStart={(e) => {
+                  if (!canDrag) return;
+                  setDraggedCardId(card.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', card.id);
+                }}
+                onDragOver={(e) => {
+                  if (!canDrag || !draggedCardId || draggedCardId === card.id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dropTargetId !== card.id) setDropTargetId(card.id);
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null) && dropTargetId === card.id) {
+                    setDropTargetId(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  if (!canDrag || !draggedCardId) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void handleDropReorder(draggedCardId, card.id);
+                }}
+                onDragEnd={() => {
+                  setDraggedCardId(null);
+                  setDropTargetId(null);
+                }}
+                className={cn(
+                  'card relative flex flex-col justify-between p-3 transition-all',
+                  canDrag && 'cursor-grab active:cursor-grabbing',
+                  isBeingDragged && 'scale-[0.97] border-dashed border-violet-400/60 opacity-45',
+                  isDropTarget &&
+                    'border-2 border-violet-400 bg-violet-500/15 shadow-[0_0_24px_-4px_var(--color-violet-500)] -translate-y-0.5',
+                )}
+              >
+                {isDropTarget && (
+                  <div className="mb-2 flex items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-2 py-1 text-[10px] font-extrabold tracking-wide text-white shadow">
+                    ↑ Se colocará aquí encima (desplaza esta y las siguientes)
+                  </div>
+                )}
+                <div className="flex items-start gap-2.5">
+                  {canDrag && (
+                    <div
+                      role="button"
+                      tabIndex={-1}
+                      aria-label={`Arrastrar ${card.name} para cambiar orden`}
+                      title="Pincha y arrastra para mover esta carta"
+                      onTouchStart={() => handleTouchGripStart(card.id)}
+                      onTouchMove={handleTouchGripMove}
+                      onTouchEnd={handleTouchGripEnd}
+                      onTouchCancel={handleTouchGripEnd}
+                      className="-ml-1 flex h-10 w-5 shrink-0 touch-none items-center justify-center rounded-lg text-zinc-500 hover:bg-surface-2 hover:text-zinc-200"
+                    >
+                      <GripVertical className="size-4" />
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
@@ -542,6 +684,33 @@ export function SpecialCardsSection({
               </div>
             );
           })}
+          </div>
+
+          {draggedCardId && editable && !search.trim() && (
+            <div
+              data-special-card-drop-id="__END__"
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dropTargetId !== '__END__') setDropTargetId('__END__');
+              }}
+              onDragLeave={() => {
+                if (dropTargetId === '__END__') setDropTargetId(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (draggedCardId) void handleDropReorder(draggedCardId, '__END__');
+              }}
+              className={cn(
+                'flex h-10 items-center justify-center rounded-2xl border-2 border-dashed text-xs font-bold transition-colors',
+                dropTargetId === '__END__'
+                  ? 'border-violet-400 bg-violet-500/20 text-violet-100'
+                  : 'border-line-strong bg-surface-2/40 text-zinc-400',
+              )}
+            >
+              ↓ Soltar aquí para enviar al último lugar
+            </div>
+          )}
         </div>
       )}
 
